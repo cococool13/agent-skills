@@ -1,0 +1,68 @@
+ERROR words: best-in-class bolstered comprehensive crucial cutting-edge delve delves delving empower empowering empowers enduring fostering furthermore game-changer game-changing garner garnered holistic innovative interplay intricacies intricate leverage leveraged leverages leveraging meticulous meticulously moreover multifaceted myriad notably paradigm pivotal plethora revolutionary robust seamless seamlessly showcase showcases showcasing state-of-the-art streamline streamlined supercharge synergies synergy tapestry testament transformative underscore underscores unleash utilise utilize utilizes vibrant world-class
+
+WARN, literal sense allowed (pass --allow-word): unlock unlocks harness harnessing elevate elevates navigate navigates landscape realm foster fosters showcase
+
+WARN when 4 or more appear together: additionally align beacon cornerstone dependable echoed ecosystem enhance enhances ensure ensures ensuring facilitate facilitates highlight highlighting highlights insights journey matters nuanced practical prioritize prioritizes quietly steady underpin underpins valuable
+
+WARN filler adverbs: truly incredibly really very quite actually simply essentially basically honestly arguably genuinely literally extremely highly deeply
+
+WARN hedges: perhaps; somewhat; relatively; fairly; might want to; it seems; it appears; tends to; in many cases; to some extent; generally speaking; more or less; sort of; kind of
+
+ERROR phrases (regex):
+   it['\u2019]?s (worth|important to) (noting|note)
+   it is (worth|important to) (noting|note)
+   it bears mentioning
+   here['\u2019]?s (the thing|what|why|how|a breakdown)
+   let['\u2019]?s (dive|break|unpack|explore|look)
+   \bdive into\b
+   \bdeep dive\b
+   in today['\u2019]?s
+   ever-evolving
+   at the end of the day
+   when it comes to
+   needless to say
+   it goes without saying
+   \bin (conclusion|summary|a nutshell)\b
+   \bto (summari[sz]e|sum up)\b
+   \bthe bottom line\b
+   \bin essence\b
+   \b(serves|stands|acts) as (a|an|the)\b
+   \bboasts\b
+   plays an? (crucial|vital|key|pivotal|important) role
+   \bnot (just|only|merely) [^.;:]{1,60},? but\b
+   \bit['\u2019]?s not (just |only |about )?[^.;:]{1,50}[,.;] (it['\u2019]?s|but)\b
+   \b(this|that) isn['\u2019]?t (just |only )?(about )?[^.;:]{1,40}\.
+   \bwhether you['\u2019]?re (a|an)\b
+   i hope this helps
+   let me know if
+   \bfeel free to\b
+   \bgreat question\b
+   ,\s+(highlighting|underscoring|showcasing|reflecting|ensuring|enabling|fostering|demonstrating|emphasi[sz]ing|contributing to)\b
+   \b(could|may|might) potentially\b
+   \bexperts (say|believe|agree)\b
+   \bstudies show\b
+   \bmany believe\b
+   \b(ultimately|overall),
+   \bthe (result|catch|kicker|truth)\?
+   \bthe (kicker|truth|reality|catch) is\b
+   \ba testament to\b
+   \b(turning point|watershed moment|pivotal moment)\b
+   \brich (tapestry|history|heritage)\b
+   \b(lasting|enduring) (impact|legacy)\b
+   \bbroader (trends|implications|landscape)\b
+   \bdespite (these|its|the) challenges\b
+   \bfuture (prospects|outlook)\b
+   \blooking ahead\b
+   \bthe future (looks|is) bright\b
+   \bindustry (experts|reports|observers)\b
+   \bit is widely (believed|known|recognized)\b
+   \bsome (critics|observers|experts) (argue|say|believe)\b
+   \bas an ai\b
+   ^certainly[!,]
+   \bmarks a (shift|milestone|new chapter)\b
+   \brefers to\b
+   \bmeet [A-Z]\w+, your\b
+   \byour new (favorite|go-to)\b
+   \bthink [A-Z]\w+ meets [A-Z]\w+\b
+   \bfrom [\w ]{3,25} to [\w ]{3,25}, (and|or) everything in between\b
+   \b(real|actual) (value|impact|difference|results)\b

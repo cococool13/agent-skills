@@ -54,7 +54,7 @@ def main() -> int:
         # 3. No broken relative markdown links in SKILL.md
         for lm in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", text):
             target = lm.group(1).split("#")[0].strip()
-            if not target or target.startswith(("http://", "https://", "mailto:")):
+            if not target or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
                 continue
             if not (sdir / target).exists():
                 errors.append(f"broken relative link in {sdir.name}/SKILL.md: {target}")

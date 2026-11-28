@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# sim-pool: a fixed pool of slim iOS simulators, at most SIM_POOL_CAP (default 2) booted machine-wide.
+#   sim-pool run -- <cmd...>   wait for a slot, boot its sim, run cmd with SIM_UDID set, then clean up
+#   sim-pool hold [minutes]    wait for a slot, boot it, print SIM_UDID, keep it until killed or timeout
+#                              (default 60); for MCP-driven work. Run it in the background.
+#   sim-pool release <udid>    end the hold on that sim (wipe + shut down)
+#   sim-pool status            slots, booted sims, free RAM
+#   sim-pool sweep             shut down booted sims no slot or CI lock owns
+# Before a run: leftovers are shut down. After: user apps uninstalled, keychain reset, sim shut down.
+# The pool is pool.txt next to this script (one UDID per line, the line number is the slot).
+# A booted sim outside the pool that a host process is using (xcodebuild, simctl, agent-device name its
+# UDID) counts toward the cap and is never shut down; an idle one is a leftover.
+set -euo pipefail
+dir="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+state="${XDG_CACHE_HOME:-$HOME/.cache}/sim-pool"
+cap="${SIM_POOL_CAP:-2}"
+mkdir -p "$state"
+mapfile -t pool < <(grep -oE '^[0-9A-F-]{36}' "$dir/pool.txt")
+(( cap <= ${#pool[@]} )) || { echo "sim-pool: cap $cap exceeds pool size ${#pool[@]}" >&2; exit 2; }
+
+live() { local p; p="$(cat "$1/pid" 2>/dev/null || true)"; [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; }
+owned() { local s; for s in "$state"/slot-*; do live "$s" && [[ "$(cat "$s/udid")" == "$1" ]] && return 0; done; return 1; }
+busy() { ps -axo command= | grep -F "$1" | grep -vF "CoreSimulator/Devices/$1" | grep -v grep >/dev/null; }
+in_use() {
+  local n=0 s u
+  for s in "$state"/slot-*; do live "$s" && n=$((n + 1)); done
+  for u in $(booted); do owned "$u" || ! busy "$u" || n=$((n + 1)); done
+  echo "$n"
+}
+booted() { xcrun simctl list devices booted -j | python3 -c 'import json,sys;[print(x["udid"]) for d in json.load(sys.stdin)["devices"].values() for x in d]'; }
+
+sweep() {
+  local u; for u in $(booted); do owned "$u" || busy "$u" || { echo "sim-pool: shutting down leftover $u" >&2; xcrun simctl shutdown "$u" || true; }; done
+}
+
+wipe() { # wipe <udid>: uninstall user apps, reset keychain, shut down
+  local u="$1" a
+  if booted | grep -q "$u"; then
+    for a in $(xcrun simctl listapps "$u" | plutil -convert json -o - -- - | python3 -c 'import json,sys;[print(k) for k,v in json.load(sys.stdin).items() if v.get("ApplicationType")=="User"]'); do
+      xcrun simctl terminate "$u" "$a" 2>/dev/null || true; xcrun simctl uninstall "$u" "$a" || true
+    done
+    xcrun simctl keychain "$u" reset || true
+  fi
+  xcrun simctl shutdown "$u" 2>/dev/null || true
+}
+
+acquire() { # sets slot, udid; holds the global mutex only while choosing
+  local waited=0 i s
+  while :; do
+    if mkdir "$state/mutex" 2>/dev/null; then
+      for s in "$state"/slot-*; do [[ -d "$s" ]] && ! live "$s" && { wipe "$(cat "$s/udid" 2>/dev/null)" ; rm -rf "$s"; }; done
+      if (( $(in_use) < cap )); then
+        for ((i = 1; i <= cap; i++)); do
+          s="$state/slot-$i"
+          if mkdir "$s" 2>/dev/null; then
+            echo $$ >"$s/pid"; echo "${pool[i-1]}" >"$s/udid"; echo "${SIM_POOL_WHO:-$(basename "$PWD")}: $*" >"$s/what"
+            slot="$s"; udid="${pool[i-1]}"; rmdir "$state/mutex"; return 0
+          fi
+        done
+      fi
+      rmdir "$state/mutex"
+    elif (( $(stat -f %m "$state/mutex") < $(date +%s) - 120 )); then rmdir "$state/mutex" 2>/dev/null || true
+    fi
+    (( waited % 30 == 0 )) && echo "sim-pool: all $cap slots busy, waiting ($(cat "$state"/slot-*/what 2>/dev/null | paste -sd ';' -))" >&2
+    sleep 2; waited=$((waited + 2))
+  done
+}
+
+start() { # after acquire: clear leftovers, boot the slot's sim
+  trap 'wipe "$udid"; rm -rf "$slot"' EXIT
+  trap 'exit 130' INT TERM
+  sweep
+  simslim boot "$udid" >/dev/null
+  echo "sim-pool: slot $(basename "$slot") -> $udid" >&2
+}
+
+case "${1:-}" in
+  run)
+    shift; [[ "${1:-}" == "--" ]] && shift; (( $# )) || { echo "usage: sim-pool run -- <cmd...>" >&2; exit 2; }
+    acquire "$@"; start
+    SIM_UDID="$udid" WAIVE_SIM_ID="$udid" "$@" ;;
+  hold)
+    mins="${2:-60}"; acquire "hold ${mins}m"; start
+    echo "SIM_UDID=$udid"
+    sleep $((mins * 60)) & wait $! ;;
+  release)
+    u="${2:?udid}"
+    for s in "$state"/slot-*; do [[ "$(cat "$s/udid" 2>/dev/null)" == "$u" ]] && live "$s" && kill "$(cat "$s/pid")"; done ;;
+  sweep) sweep ;;
+  status)
+    for s in "$state"/slot-*; do [[ -d "$s" ]] && echo "$(basename "$s") $(cat "$s/udid") pid $(cat "$s/pid") $(live "$s" && echo live || echo stale): $(cat "$s/what")"; done
+    for u in $(booted); do owned "$u" || { busy "$u" && echo "busy outside pool: $u" || echo "leftover: $u"; }; done
+    echo "in use $(in_use)/$cap; booted: $(booted | paste -sd ' ' -)"
+    memory_pressure | tail -1 ;;
+  *) sed -n 2,11p "$0"; exit 2 ;;
+esac
