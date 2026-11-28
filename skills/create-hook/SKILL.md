@@ -1,6 +1,6 @@
 ---
 name: create-hook
-description: "Use when creating or repairing lifecycle hooks for Codex, Cursor, Claude Code, or Grok."
+description: "Use when creating, editing, or repairing lifecycle hooks (PreToolUse, PostToolUse, Stop) for Codex, Cursor, Claude Code, or Grok."
 ---
 
 # Create or repair hooks

@@ -10,12 +10,12 @@ metadata:
 
 # Ship
 
-`/ship` and `$ship` authorize the entire current repository release: collect all
-publishable work, commit it, merge branches and registered worktrees into main,
-validate the combined result, push, deploy, publish, and verify. Existing work
-in this repository is included even when another task created it. Run to
-completion without routine permission questions. Editing this skill alone is
-not a release invocation.
+`/ship` and `$ship` authorize the current repository's release workflow: collect
+publishable work, run `just check`, land via `.ci/bin/ship` (PR + squash-merge;
+never merge by hand or push directly to `main` unless the repo has no PR flow),
+deploy, publish, and verify. Existing work in this repository is included even
+when another task created it. Run to completion without routine permission
+questions. Editing this skill alone is not a release invocation.
 
 Stay in the active Git repository and its registered worktrees. Do not sweep
 other projects. Preserve history: no forced pushes, history rewrites, discarded
@@ -31,11 +31,11 @@ When a unit of work is done (code, page, ad package, agent workflow) but Cohen h
 1. Name the outcome in one sentence (user result, not implementation).
 2. Answer two operational questions for any runtime change: **Rollback** (how do we roll this back?) and **Observability** (how will we see it break?). Include `Rollback:` and `Observability:` in the PR body.
 3. Code & self-proof: `git status`; narrowest useful tests, then build/typecheck/lint if present; run a real e2e check and capture a screenshot of the changed flow when UI/web/iOS changed; run a fresh-context diff review (`/ponytail-review` on `git diff <base>...HEAD`) and fix its Must fix items; check the diff for unrelated changes, secrets, risk. On red, auto-fix up to 3 tries (one failure at a time), then stop and file it. Every bug fix adds a test or lint rule that would have caught it.
-3. Eval loop: 3–7 pass/fail checks, deterministic first (URL 200, price text, checkout opens, campaign status draft/paused), plus one behavioral check if needed (happy-path screenshot, copy passes outbound-as-cohen/anti-slop, no secret or path leaks). Run them and capture evidence (status codes, IDs, screenshot paths). Any fail → fix or file the gap; not done.
-4. Web launch → `launch-qa-five-personas` (Roundtable: five first-time visitors in a real browser on the preview/live URL; test mode only, no real payments or emails). Any blocker = FAIL: fix, redeploy the preview, rerun until PASS.
-5. Customer-facing surface (landing, pricing, announcement, ad, launch email, onboarding copy, App Store or marketing site, Workers/Pages site) → also `preship-four-personas` (Customer, Competitor, Skeptic, Conversion; review only, no edits/deploys/pushes/submits). Verdict must be SHIP with no blockers. Roundtable owns live browser UX, this owns messaging; both must pass. Attach its findings table and top 5 changes.
-6. Spend involved → write kill/scale rules (e.g. pause if CTR < 0.3% after 48h). Never activate or unpause ads without Cohen's yes.
-7. Report: outcome, changes, checks with evidence, both persona verdicts when they ran, remaining risk. PR (only if asked) = summary, test plan, risk notes, UI screenshots. Don't trust an agent's "done" or invent metrics.
+4. Eval loop: 3–7 pass/fail checks, deterministic first (URL 200, price text, checkout opens, campaign status draft/paused), plus one behavioral check if needed (happy-path screenshot, copy passes `human-writing`, no secret or path leaks). Run them and capture evidence (status codes, IDs, screenshot paths). Any fail → fix or file the gap; not done.
+5. Web launch → `launch-qa-five-personas` (Roundtable: five first-time visitors in a real browser on the preview/live URL; test mode only, no real payments or emails). Any blocker = FAIL: fix, redeploy the preview, rerun until PASS.
+6. Customer-facing surface (landing, pricing, announcement, ad, launch email, onboarding copy, App Store or marketing site, Workers/Pages site) → also `preship-four-personas` (Customer, Competitor, Skeptic, Conversion; review only, no edits/deploys/pushes/submits). Verdict must be SHIP with no blockers. Roundtable owns live browser UX, this owns messaging; both must pass. Attach its findings table and top 5 changes.
+7. Spend involved → write kill/scale rules (e.g. pause if CTR < 0.3% after 48h). Never activate or unpause ads without Cohen's yes.
+8. Report: outcome, changes, checks with evidence, both persona verdicts when they ran, remaining risk. PR (only if asked) = summary, test plan, risk notes, UI screenshots. Don't trust an agent's "done" or invent metrics.
 
 ## Release prose
 

@@ -1,0 +1,1 @@
+Use when wiring RevenueCat into an app end to end: dashboard setup through the MCP or rc CLI, then SDK install and configuration.

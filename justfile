@@ -51,3 +51,14 @@ gitleaks-full:
 
 ci-drift:
     .ci/bin/ci-sync --check .
+
+# Copy the 6 shared upgrade-skill helpers from app-upgrade to mac-app-upgrade and website-upgrade.
+sync-upgrade-kit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for f in scripts/parse_invocation.py scripts/fingerprint_run.py scripts/validate_findings.py scripts/validate_skill.py scripts/test_fingerprint_run.py references/evidence.schema.json; do
+      for s in mac-app-upgrade website-upgrade; do
+        cp "skills/app-upgrade/$f" "skills/$s/$f"
+      done
+    done
+    echo "synced 6 shared upgrade helpers to mac-app-upgrade and website-upgrade"
