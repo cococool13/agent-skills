@@ -227,6 +227,10 @@ def scan(repo: Path, remote: str) -> dict:
             return {"ok": False, "summary": f"gitleaks found leaks in {name} changes; use gitleaks-preflight"}
         if result.returncode:
             return {"ok": False, "summary": f"gitleaks {name} scan failed (exit {result.returncode})"}
+        # gitleaks exits 0 after logging an ERR line when git wrote to stderr (a broken fsmonitor daemon, say)
+        # and then scans nothing. An errored scan is not a clean one.
+        if re.search(r"\bERR\b", result.stderr or ""):
+            return {"ok": False, "summary": f"gitleaks {name} scan reported an error"}
     return {"ok": True, "summary": "clean"}
 
 
