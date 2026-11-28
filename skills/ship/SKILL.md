@@ -169,6 +169,8 @@ path; never launch a second manual deploy alongside it. Follow
 Native release scripts may notarize or upload to TestFlight; never submit to
 App Review without Cohen's explicit yes.
 
+After a Mac app is notarized, run these read-only checks: `spctl --assess --verbose --type execute <app>`, `xcrun stapler validate <app-or-dmg>`, and confirm the newest appcast item has `sparkle:edSignature` and a length. Commands and context: mac-app-upgrade's `references/08-distribution-updates.md`.
+
 After the helper, open the live site/app and exercise the changed behavior.
 A successful CI run or HTTP 200 alone does not prove the flow works. Complete
 any documented native release or browser checks that require the owning tools.
