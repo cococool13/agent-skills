@@ -1,6 +1,7 @@
 ---
 name: preship-four-personas
 description: "Use before shipping customer-facing copy or pages (landing, pricing, App Store, launch email): Customer, Competitor, Skeptic and Conversion review of messaging. Pairs with launch-qa-five-personas."
+context: fork
 ---
 
 # Pre-ship 4-persona review
@@ -8,7 +9,7 @@ description: "Use before shipping customer-facing copy or pages (landing, pricin
 Roundtable (`launch-qa-five-personas`) owns live browser UX on the preview or live URL. This skill owns messaging and positioning. Both must return PASS/SHIP with no blockers before ship. Review only: never edit, deploy, push, or submit.
 
 
-Goal: review one customer-facing artifact (landing, feature, ad, email, onboarding, App Store / marketing copy, or Workers/Pages site) for Cohen's iOS/Mac apps and Cloudflare Workers sites. Return findings that would change the ship. Do not rewrite the whole thing. Do not edit code, deploy, push, submit, or loosen tests. Gates run locally (GitHub-hosted CI is blocked).
+Goal: review one customer-facing artifact (landing, feature, ad, email, onboarding, App Store / marketing copy, or Workers/Pages site) for Cohen's iOS/Mac apps and Cloudflare Workers sites. Return findings that would change the ship. Do not rewrite the whole thing. Do not edit code, deploy, push, submit, or loosen tests. Gates run locally.
 
 Inputs (state what you used): the artifact (URL, file path, or pasted copy), who it's for (ICP in one line), and the one success action.
 

@@ -21,7 +21,7 @@ Skip this phase when the build has no existing product to learn from.
 Read `~/.agents/design-refs/DESIGN-PREFS.md`, section "Tools, skills, and when", and use it as a map. Cohen's dislikes and the chosen mood win over a skill default.
 
 - Pick the mood, then call Stacks `suggest_for_task` once, `get_board_for_project` when a board exists, then `suggest_pack_for_task` and `search_design`.
-- Use `mobbin-design` for real app and website screens, flows, and sections (`search_screens`, `search_flows`, `search_sections`). Use Inspo when that MCP is connected. Refero is optional and secondary (prepaid through August 2027).
+- Use `mobbin-design` for real app and website screens, flows, and sections (`search_screens`, `search_flows`, `search_sections`). Use Inspo when that MCP is connected. Refero is optional and secondary.
 - One canvas before code: Paper when it is connected. Otherwise use the tool that section names for this deliverable (Stitch, Figma `use_figma`, `tesseract-design`, or `canvas`).
 - Then `hallmark` for a new site or page. `web-designer` for a redesign of an existing site. `app-designer` for iPhone. Hallmark stays off an existing design unless the prompt says `/hallmark redesign`.
 
@@ -34,13 +34,12 @@ Read `~/.agents/design-refs/DESIGN-PREFS.md`, section "Tools, skills, and when",
 
 ## 4. Add guardrails
 
-Copy the shared hook setup from an existing repo, for example `~/Projects/Candor`:
+Sync the shared CI kit and install local hooks:
 
 ```bash
-cp ~/Projects/Candor/lefthook.yml ~/Projects/Candor/biome.json .
+~/.agents/ci/bin/ci-sync .
 lefthook install
 ```
 
-- `lefthook.yml` covers Swift (swiftformat, swiftlint) and JS/TS (biome) by file glob, plus gitleaks. Remove the jobs for languages the repo does not use.
-- Keep `"linter": { "rules": { "preset": "recommended" } }` in `biome.json`.
-- Done when `lefthook run pre-commit` passes on the first commit.
+- Configure `lefthook.yml` for the repo's languages (e.g., Swift `swiftformat`/`swiftlint`, JS/TS `oxlint`/`biome`), plus `gitleaks` pre-commit and `.ci/bin/ci-pre-push` on pre-push.
+- Done when `just check` and `lefthook run pre-commit` pass on the first commit.

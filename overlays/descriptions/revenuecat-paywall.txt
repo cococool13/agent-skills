@@ -1,0 +1,1 @@
+Use when showing a RevenueCat paywall in app code with the RevenueCatUI SDK. Paywall visual design goes to app-designer.

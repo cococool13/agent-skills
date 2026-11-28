@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "Positive and near-miss negative routing test cases for cococool13/agent-skills.",
+  "cases": [
+    {
+      "prompt": "Audit my iOS app's StoreKit 2 purchase flow and state machine before TestFlight.",
+      "expected": "app-upgrade",
+      "not_expected": ["mac-app-upgrade", "repo-upgrade"]
+    },
+    {
+      "prompt": "Audit my macOS menu bar app for TCC permissions, Sparkle updates, and Swift concurrency bugs.",
+      "expected": "mac-app-upgrade",
+      "not_expected": ["app-upgrade", "repo-upgrade"]
+    },
+    {
+      "prompt": "Audit my Cloudflare Workers landing page for SEO, accessibility, headers, and conversion leaks.",
+      "expected": "website-upgrade",
+      "not_expected": ["deploy-cloudflare", "launch-qa-five-personas"]
+    },
+    {
+      "prompt": "/repo-upgrade fix all bugs, security issues, and dead code across this repo and open a draft PR.",
+      "expected": "repo-upgrade",
+      "not_expected": ["app-upgrade", "website-upgrade"]
+    },
+    {
+      "prompt": "Run five first-time visitors in a browser against our preview URL before launch.",
+      "expected": "launch-qa-five-personas",
+      "not_expected": ["preship-four-personas", "website-upgrade"]
+    },
+    {
+      "prompt": "Review our new pricing page copy and launch email as a customer, competitor, and skeptic.",
+      "expected": "preship-four-personas",
+      "not_expected": ["launch-qa-five-personas"]
+    },
+    {
+      "prompt": "Check that Stripe, RevenueCat, PostHog, and App Store Connect agree on our Pro annual price.",
+      "expected": "stack-check",
+      "not_expected": ["app-upgrade"]
+    },
+    {
+      "prompt": "Rewrite this messy prompt into something clean and paste-ready for Claude Code.",
+      "expected": "prompt-rewrite",
+      "not_expected": ["new-build-recipe"]
+    },
+    {
+      "prompt": "Find real iOS paywall and onboarding screen references before we design our new flow.",
+      "expected": "mobbin-design",
+      "not_expected": ["new-build-recipe"]
+    },
+    {
+      "prompt": "Gitleaks is blocking my commit because of a local .dev.vars file.",
+      "expected": "gitleaks-preflight",
+      "not_expected": ["deploy-cloudflare"]
+    },
+    {
+      "prompt": "Should I use Exa, Parallel, or Firecrawl to build a sourced research brief?",
+      "expected": "web-research-routing",
+      "not_expected": ["mobbin-design"]
+    },
+    {
+      "prompt": "Repair my Codex PreToolUse hook in ~/.codex/hooks.json.",
+      "expected": "create-hook",
+      "not_expected": ["ai-stack-audit"]
+    },
+    {
+      "prompt": "Log a papercut: ship-tests took over 50 seconds on git fixture setup.",
+      "expected": "log-papercut",
+      "not_expected": ["ship"]
+    },
+    {
+      "prompt": "Audit my installed skills, overlays, and client symlinks.",
+      "expected": "maintain-skill-library",
+      "not_expected": ["ai-stack-audit"]
+    }
+  ]
+}

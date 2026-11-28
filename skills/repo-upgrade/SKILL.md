@@ -1,6 +1,9 @@
 ---
 name: repo-upgrade
 description: "Use when asked to fix a whole repo end to end (bugs, security, speed, dead code, CI, agent-proofing) and ship one draft PR, or /repo-upgrade. For a report-only iOS, Mac or web audit use the *-upgrade skill."
+disable-model-invocation: true
+user-invocable: true
+context: fork
 argument-hint: "[path or area] [--audit-only] [--quick | --deep] [--no-security]"
 license: MIT
 ---

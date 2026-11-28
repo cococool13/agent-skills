@@ -1,6 +1,6 @@
 ---
 name: mobbin-design
-description: "Use when researching or designing UI from real app and website references before implementing."
+description: "Use when researching or designing UI from real app and website references before implementing. Prefer over refero-design when Mobbin MCP is connected."
 ---
 # Mobbin Design
 
@@ -16,7 +16,7 @@ Saved collections: `list_collections`, `get_collection_contents`, `create_collec
 
 Best results come from combining layers: concrete UI from screens, sequencing from flows, and page composition from sections. Synthesize from a few strong references. Keep searches tight.
 
-Refero is an optional secondary source, prepaid through August 2027. Use it only when Mobbin is missing a needed pattern. Prefer Mobbin whenever it is connected.
+Refero is an optional secondary source. Use it only when Mobbin is missing a needed pattern. Prefer Mobbin whenever it is connected.
 
 ## Non-negotiables
 

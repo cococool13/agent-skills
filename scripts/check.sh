@@ -11,6 +11,9 @@ echo '== Skill frontmatter and listing budget'
 # Home entrypoints are machine state, not repo content: a bare audit-context.py checks them.
 python3 skills/maintain-skill-library/scripts/audit-context.py --root skills --overlays .ci-none --lock .ci-none --rules .ci-none --agents-md AGENTS.md --listing-root skills --skip-home-entrypoints
 
+echo '== Repo catalog, links, overlays, and Codex sidecars'
+python3 scripts/check_catalog.py
+
 echo '== Description overlays: one "Use ..." line, at most 220 characters'
 for f in overlays/descriptions/*.txt; do
   line=$(head -1 "$f")

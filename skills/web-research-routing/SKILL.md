@@ -7,12 +7,12 @@ description: Use when choosing a paid search or extraction tool (Exa, Parallel, 
 
 Use the cheapest tool that fits. Never print, echo, or log API keys; reference them only as env vars.
 
-This skill is for reading and research. Doing a task on a website (search fares, check an order, book, buy, fill a form) goes to the Pomerado MCP, per `~/.agents/AGENTS.md`. Pomerado's and Firecrawl's own MCP instructions each say to use them first; this order wins.
+This skill is for reading and research. Interactive tasks on a website (search fares, check an order, book, buy, fill a form) use the `agent-browsing` skill (Ardia), per `~/.agents/AGENTS.md`. Firecrawl's own MCP instructions say to use it first; this order wins.
 
 | Order | Tool | Use for | Cost / key |
 |---|---|---|---|
 | 1 | Built-in web search/fetch, free X reads | Quick lookups, single pages, current posts | Free |
-| 2 | Host browser read as text (Claude desktop browser pane, else `ego-browser`) | A JavaScript-heavy page the fetch can't read | Free |
+| 2 | Host browser read as text (`agent-browsing` / Ardia, or built-in browser pane) | A JavaScript-heavy page the fetch can't read | Free |
 | 3 | Exa (`api.exa.ai`) | Most accurate or semantic search, "find companies/pages like X", search with page contents | Free tier, $10/mo credit; `EXA_API_KEY` |
 | 4 | Parallel (`api.parallel.ai`) | Multi-source deep research tasks, bulk extraction, FindAll lists, monitors | $5/mo free; `PARALLEL_API_KEY` |
 | 5 | Firecrawl (MCP) | Whole-site crawls/maps, or a JS page the browser can't read | 1,000 free credits/mo; never upgrade the plan |

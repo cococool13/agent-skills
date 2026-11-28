@@ -1,0 +1,1 @@
+Use when inspecting or changing product state (prices, availability) in App Store Connect, Google Play, RC Billing or Test Store through RevenueCat.

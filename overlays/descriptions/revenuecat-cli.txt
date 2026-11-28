@@ -1,0 +1,1 @@
+Use when running the rc RevenueCat CLI: customers, subscriptions, products, offerings, paywalls, charts, webhooks or raw API calls.

@@ -1,6 +1,7 @@
 ---
 name: ai-stack-audit
 description: "Use when Cohen asks to audit or improve AI agent instructions, skills, hooks, MCP setup, permissions, or cross-client configuration."
+context: fork
 ---
 
 # AI stack audit
@@ -78,6 +79,4 @@ scope. Link the report and changes; state checks passed, observed failures,
 unverified areas and owner actions. Update an existing latest-run link only
 after synthesis and only when its ownership is clear.
 
-The legacy full workflow and stackctl are optional audit prototypes. Never
-render an old manifest into live configuration. No model-driven audit is
-scheduled automatically.
+No model-driven audit is scheduled automatically.

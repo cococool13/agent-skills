@@ -1,0 +1,1 @@
+Use when asked for a quick overview of a RevenueCat project: apps, products, entitlements, offerings and webhooks.

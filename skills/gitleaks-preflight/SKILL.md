@@ -1,6 +1,6 @@
 ---
 name: gitleaks-preflight
-description: "Use before commit, push, or deploy when gitleaks or secret scans block work."
+description: "Use before commit, push, or deploy when gitleaks or secret scans block work, or to initialize .gitleaks.toml in a repo."
 ---
 
 # Gitleaks preflight

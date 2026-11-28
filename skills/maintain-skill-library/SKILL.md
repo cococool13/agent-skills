@@ -1,6 +1,6 @@
 ---
 name: maintain-skill-library
-description: "Use when auditing or maintaining the installed skill library."
+description: "Use when auditing, updating, or maintaining the installed skill library, description overlays, and client skill symlinks."
 ---
 
 # Maintain Skill Library
@@ -14,18 +14,16 @@ Adapt paths and schedule names to your machine. The table below is how the autho
 | Layer | Location | Auto-update |
 | --- | --- | --- |
 | Personal skills | `cococool13/agent-skills` → `~/.agents/skills` | manual `skills update <name>` |
-| Upstream skills | emilkowalski, vercel-labs, uizze, citrolabs, etc. | pinned `ref` (commit sha) in the lock; weekly job applies pinned entries only |
+| Upstream skills | emilkowalski, vercel-labs, uizze, citrolabs, etc. | unpinned; weekly job pulls latest via `npx -y skills@latest` |
 | Local overlays | `~/.agents/skill-overlays/` (`descriptions/` links to this repo's `overlays/descriptions/`) | `post-update-patches.py` after every update |
 
 Weekly (Monday 10:00): LaunchAgent `com.cococool.skills-update` runs `scripts/update-skills.sh`
-from `~/Projects/Agent Skills/skills/maintain-skill-library/` with the pinned CLI in
-`~/.local/share/skills` (`skills@1.7.5`; `npm ci` from `skills-cli/`): diff report in
-`~/Library/Logs/skills-update/<date>.md` → update of lock entries with a `ref` (no `-y`) →
+from `~/Projects/Agent Skills/skills/maintain-skill-library/` with `npx -y skills@latest`: diff report in
+`~/Library/Logs/skills-update/<date>.md` → update tracked lock entries to latest →
 conflict-checked instruction edits → local overlays → report scan-path duplicates.
 Instruction edits go first: `post-update-patches.py` stops while `emil-design-eng` still
 contains `## Initial Response`, and the override removes that section.
-`update-skills.sh --dry-run` writes the report and runs the checks only. To take an upstream
-change, review it, then move the entry's `ref` (`scripts/skill-refs.py report` / `pin`).
+`update-skills.sh --dry-run` writes the report and runs the checks only.
 The source checkout and `~/.agents/skill-overlays/instruction-edits.json` preserve
 local repairs across upstream updates. An override conflict fails the update and
 requires review instead of replacing changed upstream text blindly.
@@ -54,7 +52,7 @@ other clients. A deliberately host-aware personal skill may share a built-in nam
 After `skills update`, run
 `scripts/prune-cursor-scan-paths.py` to report extra scan-path copies. Its default
 is read-only; apply retirements only with explicit authorization. Preserve app-owned links. Weekly LaunchAgent `com.cococool.skills-update` runs
-`scripts/update-skills.sh` (report, pinned update, instruction edits, overlays, audit, scan). Original personal skills have
+`scripts/update-skills.sh` (report, latest update, instruction edits, overlays, audit, scan). Original personal skills have
 no upstream and do not auto-update.
 
 The scan includes broken Grok links while preserving working Grok aliases. Shared
@@ -69,29 +67,17 @@ Classify each package as original personal, source-managed install, Codex
 system/curated, plugin-managed, or project-local. This step is complete when every
 live package has one source classification and duplicate names are accounted for.
 
-## Browser workflow maintenance
-
-Ego CLI and runtime skills are app-owned. Preserve their links and use the
-installed TaskSpace/Page API. Local host guidance is maintained in
-`references/ego-browser.md`; the overlay reference links to this source.
-`scripts/ego-health-check.sh` runs the bounded local fixture check without
-restarting the browser or using a public monitoring page.
-`scripts/ego-start-performance.sh` starts ego lite with the sampling profilers
-off and does nothing when it is already running. Never reinstall the
-retired wrapper or legacy helper patches. Run the maintenance test suite after
-changing this workflow, and run the live health check when validating Ego.
-
 ## 2. Audit predictability
 
 For every package, check frontmatter, folder/name agreement, description length,
 local context pointers, stale tool or path assumptions, body size, and trigger
 overlap.
 
-For original personal skills, also apply the full authoring rubric from
-`writing-great-skills` when it is available: invocation choice, branch boundaries,
-completion criteria, progressive disclosure, single source of truth, no-ops, and
-positive steering. This step is complete when every structural failure and every
-high-confidence routing or execution defect has an owner and disposition.
+For original personal skills, also verify invocation choice (`disable-model-invocation`
++ `agents/openai.yaml` on side-effect skills), branch boundaries, completion criteria,
+progressive disclosure, single source of truth, and positive steering. This step is
+complete when every structural failure and every high-confidence routing or execution
+defect has an owner and disposition.
 
 ## 3. Change the smallest useful surface
 

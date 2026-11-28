@@ -1,6 +1,7 @@
 ---
 name: launch-qa-five-personas
 description: "Use before a web launch or big landing-page change: five first-time-visitor agents test the deployed or preview site in a browser and return ranked findings with pass/fail."
+context: fork
 argument-hint: "<live or preview URL> [success goal]"
 ---
 
@@ -31,7 +32,7 @@ Run each visitor in a fresh browser context (no cookies, no cache). Use subagent
 | 1 | **Impatient** | Reach the first success as fast as possible. | Skims. Clicks the first button they see. Does not read body copy. Quits at the first error or dead end. | The main action is not obvious within 5 s. First success needs more than 3 clicks or more than 60 s. Any error, spinner over 3 s, or dead link on the path. |
 | 2 | **Skeptic** | Decide whether to trust the site before signing up or paying. | Reads pricing, terms, privacy, refund and renewal terms, About, contact. Checks that claims and numbers have a source. | Missing privacy policy or terms. Renewal terms not next to the subscribe button. A claim, metric, logo, or testimonial with no real source. Price differs between pages or from checkout. |
 | 3 | **Mobile** | Do the whole flow on a phone. | 375 × 667 viewport, touch, throttled to Slow 3G (or the closest preset). | Horizontal scroll. Text under 14 px or cut off. Tap targets under 44 px or overlapping. Sticky bars covering the action. LCP over 4 s on Slow 3G. Any step that only works with a mouse. |
-| 4 | **Non-native English speaker** | Finish the flow using only what the UI literally says. | Follows labels word by word. Does not guess at idioms, puns, or icon-only buttons. | A label that needs context to understand. An idiom or slang term on the path. An icon-only action with no accessible name. An error message that does not say what to do next. Copy that breaks ASD-STE100 on the path. |
+| 4 | **Non-native English speaker** | Finish the flow using only what the UI literally says. | Follows labels word by word. Does not guess at idioms, puns, or icon-only buttons. | A label that needs context to understand. An idiom or slang term on the path. An icon-only action with no accessible name. An error message that does not say what to do next. |
 | 5 | **Breaker** | Make the site fail. | Pastes junk (emoji, 5,000 characters, `<script>`, SQL quotes, spaces only) into every field. Leaves required fields empty. Double-clicks every submit. Hits Back and Refresh mid-flow. Opens the flow in two tabs. Disables JavaScript once. | A 500 or blank page. Junk accepted without a clear error. Bad input does not return a 4xx on API routes. A double-click creates two records or two charges. Back or Refresh loses state with no warning. Unescaped input rendered on the page. Content invisible with JavaScript off. |
 
 All five also record: console errors and warnings, failed network requests (4xx/5xx), and page timings (time to first meaningful paint or LCP, and time to first success).
