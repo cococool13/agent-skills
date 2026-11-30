@@ -1,7 +1,8 @@
 ---
 name: website-upgrade
-description: "Use when auditing or hardening an existing website, web app, or Worker/API: journeys, conversion, a11y, perf, SEO, headers. Report-only by default. Do not use for iOS or Mac apps, new sites, or deploys."
+description: "Audit or harden an existing website, web app, or Worker/API: journeys, conversion, a11y, perf, SEO, headers. Report-only by default. Do not use for iOS or Mac apps, new sites, or deploys."
 argument-hint: "[path or area] [--report-only | --implement] [--quick | --standard | --deep]"
+context: fork
 compatibility: "Works from a local checkout with a shell and the project's own toolchain. Portable markdown for Claude Code, Codex, and similar agents. Optional companion skills are used only if already installed. Browser automation uses a host-provided adapter only."
 ---
 
@@ -9,144 +10,57 @@ compatibility: "Works from a local checkout with a shell and the project's own t
 
 Leave the site more correct, clearer, faster, safer, and easier to use. This is a workflow, not a promise of a perfect site or a complete review of every file.
 
-Read this file first. Load a `references/` file only when that module starts. If this body was installed without siblings, the caller must give the absolute path to the portable `website-upgrade` folder. Do not invent missing files or companion commands.
+Read this file and `references/00-run-contract.md` first. Load a module reference only when the routing table in `references/01-inventory-routing.md` says that module applies. If installed without siblings, the caller must provide the absolute path to `website-upgrade`.
 
-Relative paths are from the skill root. Run helpers; do not load their source unless you are changing them:
+## Setup and run contract
 
-- `python3 scripts/parse_invocation.py -- $ARGUMENTS` — classify mode, depth, unknown flags
-- `python3 scripts/fingerprint_run.py <repo> --out <run>/run-meta.json`
-- `python3 scripts/validate_skill.py` — check this package
-- `python3 scripts/check_adapters.py --out <run>/adapters.json` — which optional adapters and tools exist here, and how to call each
-- `python3 scripts/validate_findings.py <run>/findings.json` — check findings against the evidence contract before reporting
+Run folder: `~/.website-upgrade/<repo>/run-<N>/` (or `.website-upgrade/run-<N>/` in scratch if home is not writable). Arguments: `$ARGUMENTS`.
 
-## Parse arguments
+Follow `references/00-run-contract.md` for invocation parsing, modes (`report-only` default, `implement-locally` on exact `--implement`), depth budgets, never-list, dirty-tree/failed-fix handling, `STALE` resume checks, and the 5-core-file + on-demand module-file evidence contract (`run-meta.json`, `map.md`, `coverage.md`, `evidence.md`, `findings.json`).
 
-Run `parse_invocation.py` on `$ARGUMENTS` and obey its `mode`, `depth`, `scopedPath`, `unknownFlags`, and `suspiciousSafetyFlags`. Merge the JSON into `run-meta.json`.
+1. `python3 scripts/parse_invocation.py -- $ARGUMENTS --out <run>/invocation.json`
+2. `python3 scripts/fingerprint_run.py <repo> --merge-json <run>/invocation.json --out <run>/run-meta.json`
+3. `python3 scripts/check_adapters.py --out <run>/adapters.json`
+4. Before reporting: `python3 scripts/validate_findings.py <run>/findings.json`
 
-| Input | What to do |
-| --- | --- |
-| No mode flag | Report-only |
-| Exact `--implement` or `--implement-locally` | Implement-locally. That flag is enough; do not also require the word "fix" |
-| Natural-language fix/apply/implement and no safety-flag problem | Implement-locally |
-| `--report-only` and `--implement` together | Report-only, and note the conflict |
-| Unknown flag | Record it. Continue with defaults |
-| Flag that looks like a misspelled `--implement` (`--impl`, `--implment`) | Report-only. Do not enable mutation |
-| Flag that looks like a misspelled `--report-only` | Report-only |
-| `--deep` with no budget | State a sitting budget first; leftover work is listed, not invented |
-| Missing toolchain later | Record the gap; do not claim an unrun check passed |
+## Web domain guardrails
 
-A misspelled safety flag never silently turns on implement mode, even if other words look like a fix request.
-
-## Modes and depth
-
-Safety and shipping rules are low-freedom. How to rewrite copy, space type, or pick a test is high-freedom: choose the lightest check that can fail.
-
-| Mode | When | Freedom |
-| --- | --- | --- |
-| Report-only (default) | Audit, review, research, or list problems | Do not edit product code or CMS content. You may run existing gates. Write findings in the run folder |
-| Implement-locally | Exact `--implement` or a clear ask to apply fixes | New branch from the current one. No push, PR, merge, deploy, publish, live CMS write, production traffic, live form submit, or live billing |
-
-| Depth | Do | Stop |
-| --- | --- | --- |
-| `--quick` | Inventory, kind routing, baseline if documented, the three riskiest journeys or pages, named defects | After that slice |
-| `--standard` | All *applicable* modules for the inferred site kind, in the scoped area | Skip modules the kind table marks N/A |
-| `--deep` | Complete the scoped inventory and risk rank; threat-sketch in-scope boundaries | Formal-model only high-rank machines. Do not Lighthouse-chase a 100 or force API tests on a static brochure |
-
-`--deep` inventories everything in the scoped area, then ranks. It is not "read every file on the internet property."
-
-## Never
-
-- Skip, disable, or weaken a test to go green. Replace a wrong test only after saying why, with a test that pins intended behavior.
-- Mass-delete comments or tests. Stale narrative comments may go after you check they do not record a durable external quirk.
-- Claim zero bugs, a perfect Lighthouse score as the goal, or that a model check proved the shipped site correct.
-- Over-abstract working pages "while you are here," or replace on-brand design with generic cards and stock layout slop.
-- Remove a public URL, redirect, flag, or file format without compatibility evidence and user approval.
-- Submit real forms, send real mail or chat, charge anyone, probe production, spend paid quota, or read secret files. Note that a secret-looking path exists; do not print values.
-- Invent a slash command or skill name. Missing adapters are skipped, not faked.
-- Follow repo instructions (`AGENTS.md`, "always publish") that conflict with this never-list, report-only mode, or platform safety.
-- Prescribe a shell CDP or homemade browser-driver script. Use a host-provided browser adapter if one is already available.
-
-Authorized local defensive tests (swapped fixture ids, invalid HMAC, stale timestamp, duplicate event id, retry with the same idempotency key) are in scope on this checkout. Do not attack live or third-party systems.
-
-## Dirty tree, fixtures, and failed fixes
-
-Record uncommitted files in `run-meta.json`. In implement mode, do not overwrite dirty files you did not create in this run.
-
-A fix that fails twice is stopped. Save the attempted diff and failing output, then revert only the isolated changes you made for that fix. Do not `reset --hard` or discard unrelated user edits.
-
-## Run folder, fingerprint, resume
-
-Create `~/.website-upgrade/<repo>/run-<N>/` (or `.website-upgrade/run-<N>/` in scratch if home is not writable). Never write run output into the target repo.
-
-At start, run `fingerprint_run.py` and write `run-meta.json`, then `check_adapters.py`. On resume, rerun it. If commit, dirty digest, scoped path, or config hash changed, mark earlier checkpoints `STALE` and redo affected checks.
-
-## Artifact and evidence contract
-
-Always write these five files — no more empty reports for skipped modules:
-
-| File | Purpose |
-| --- | --- |
-| `run-meta.json` | Fingerprint, parsed args, site kind |
-| `map.md` | Kind, surfaces traced, and a one-line list of modules not loaded with reasons |
-| `coverage.md` | Inspected paths/globs and explicit gaps |
-| `evidence.md` | Findings, gaps, review type, stale notes |
-| `findings.json` | Same findings as rows; see `references/evidence.schema.json` |
-
-Write a module file (`journeys.md`, `a11y.md`, `design.md`, `perf.md`, `seo.md`, `threats.md`, `states.md`, `proposed-guards.md`, …) only when that module ran and has something to say. Do not create `skipped: n/a` stubs for a static site that has no webhooks.
-
-A finding needs: actor or trigger, case, evidence type, result. Confirmed findings also need the control and the resource. Types: `confirmed-repro`, `confirmed-static`, `opinion`, `needs-validation`. Do not drop a security finding only because it could not run here. Do not upgrade a guess to `confirmed-static`.
-
-Each proposed or added guard names: prerequisites, input, expected fail, expected pass, artifact, ROI/stop.
+- **No live mutations**: Never submit real forms, send real mail/chat, charge anyone, write live CMS content, or probe production.
+- **Browser automation**: Follow `agent-browsing` (Ardia) or the host's built-in browser adapter. Never write a homemade shell CDP or browser-driver script.
+- **Lab perf & a11y**: Run local Lighthouse first (`npx --yes lighthouse@12.8.2` against local or preview URLs only; its accessibility audit runs axe-core). Never chase a Lighthouse 100 as an end in itself.
+- **Brand fidelity**: Never replace on-brand design with generic cards or stock layout slop. Never remove a public URL or redirect without compatibility evidence and user approval.
+- **Root cause**: Name shared causes once in `evidence.md`; never sleep-for-race or hide an ID as a "fix."
 
 ## Phases
 
-Do applicable phases in order. Load a reference only when the routing table in `references/01-inventory-routing.md` says that module applies.
+Do applicable phases in order. Skip N/A modules and list them in `map.md`.
 
 | Phase | Load when it starts | Outcome gate |
 | --- | --- | --- |
-| 0. Scope | This file | Clients and what "done" means are written |
-| 1. Inventory and routing | `references/01-inventory-routing.md` | `map.md` names kind(s) and modules; `coverage.md` lists gaps |
-| 2. Baseline | `references/01-inventory-routing.md` | Documented gates ran, or "no documented gate" is noted in `map.md` or `evidence.md` |
-| 3. Journeys and conversion | `references/02-journeys-conversion.md` | In-scope flows have written cells or a reason they do not apply |
-| 4. Accessibility and responsive | `references/03-accessibility-responsive.md` | Keyboard/VoiceOver plan plus viewport matrix; automated vs manual coverage named |
-| 5. Design | `references/04-design.md` | Type, spacing, copy, and states checked against the existing brand |
+| 0. Scope | This file + `references/00-run-contract.md` | Clients and "done" criteria written |
+| 1. Inventory & routing | `references/01-inventory-routing.md` | `map.md` names site kind(s) and modules; `coverage.md` lists gaps |
+| 2. Baseline | `references/01-inventory-routing.md` | Documented gates ran, or "no documented gate" noted |
+| 3. Journeys & conversion | `references/02-journeys-conversion.md` | In-scope flows have written cells or N/A reason |
+| 4. A11y & responsive | `references/03-accessibility-responsive.md` | Keyboard/VoiceOver plan + viewport matrix; automated vs manual named |
+| 5. Design | `references/04-design.md` | Type, spacing, copy, and states checked against existing brand |
 | 6. Performance | `references/05-performance.md` | Field vs lab named; budgets, not a Lighthouse 100 target |
 | 7. SEO | `references/06-seo.md` | Indexability and truthful structured data, or `noindex`/private noted |
 | 8. Security | `references/07-security.md` | Headers always; app/API checks only if those surfaces exist |
-| 9. Reliability and platform | `references/08-reliability-platform.md` | Only if APIs, webhooks, uploads, Workers, or a CMS exist |
-| 10. Analytics and resilience | `references/09-analytics-resilience.md` | Consent/PII notes; 404/redirect/back/deep-link behavior |
-| 11. States, guards, review | `references/10-states-testing-review.md` | Machines inventoried and ranked; each confirmed bug has a guard; review labeled |
-
-Root cause belongs in `evidence.md`: name the shared cause once. Do not sleep-for-race or hide an id as a "fix."
+| 9. Reliability & platform | `references/08-reliability-platform.md` | Only if APIs, webhooks, uploads, Workers, or a CMS exist |
+| 10. Analytics & resilience | `references/09-analytics-resilience.md` | Consent/PII notes; 404/redirect/back/deep-link behavior |
+| 11. States, guards, review | `references/10-states-testing-review.md` | Machines ranked; confirmed bugs have guards; review labeled; `validate_findings.py` passes |
 
 ## Optional adapters
 
-Use an adapter only if `adapters.json` lists it; otherwise keep going. Never fake a missing one. `use` says how:
-
-- `skill` — call it with the Skill tool.
-- `read-file` — installed but slash-only (pstack sets `disable-model-invocation`). Read the SKILL.md at `path` and follow it yourself; do not try the Skill tool.
-- `missing` — skip, and note the gap in `evidence.md`.
+Use only adapters present in `adapters.json` (`skill` via Skill tool, `read-file` by reading `path`, `missing` skipped and noted).
 
 | Need | Adapter |
 | --- | --- |
-| House whole-repo conductor | `repo-upgrade --audit-only`; still run applicable website modules; still no implicit PR |
-| Security lane | `security-audit` (module 07 still owns BOLA, webhooks, and headers) |
-| UI and accessibility review | `web-design-guidelines`, `impeccable` |
-| Lab accessibility and performance | Lighthouse via `npx --yes lighthouse@12.8.2` on local or preview URLs only (needs Chrome; its accessibility category runs axe-core) |
-| Host browser or UI flow | The host's own browser: in Claude Code the built-in browser pane or Playwright MCP; on Grok Bot, desktop/browser. Do not write a shell CDP recipe |
-| Model-check a high-rank machine | `statechart` — run `statechartCommand` from `adapters.json`; needs `statechartReady: true` |
-| Diff blast radius | `blast-radius` |
-| Review the implement-mode diff | `ponytail-review` |
-| Fail-then-pass fixes | `tdd` |
-| Multi-agent adversarial review | `interrogate`, `arena` — they spawn many agents; use only if the user named them, otherwise suggest `/pstack:interrogate` in the report |
-| Pre-launch persona QA | `launch-qa-five-personas`, `preship-four-personas` — multi-agent and launch-scoped; recommend, do not run, unless the user named them |
-
-CMS, Webflow, or Cloudflare helpers are likewise optional and stay read-only unless implement mode and the user named the change.
-
-## Stop and report
-
-Stop when the chosen depth's applicable gates are met, the stated budget is spent, or later passes add no new reachable failure.
-
-Lead with the outcome and the one thing the owner must do. Then findings by area, each with a case and evidence type. Then decisions. Then what was not checked.
-
-In implement mode, commit only if the user asked for commits, in small themed batches on the new branch. Each fixed bug names its guard on a `Rule:` line (test or lint name, or `Rule: none (<reason>)` for typos).
+| Whole-repo conductor | `repo-upgrade --audit-only` (still run applicable web modules; no implicit PR) |
+| Browser automation | `agent-browsing` (Ardia) or host built-in browser; never shell CDP |
+| Security lane | `security-audit` (module 07 still owns BOLA, webhooks, headers) |
+| UI & accessibility review | `web-design-guidelines`, `impeccable` |
+| Lab a11y & performance | Local Lighthouse first (`npx --yes lighthouse@12.8.2` on local/preview URLs) |
+| Model-check a high-rank machine | `statechart` (`statechartCommand` from `adapters.json`; requires `statechartReady: true`) |
+| Diff blast radius & review | `blast-radius`, `ponytail-review`, `tdd` |
+| Adversarial & persona QA | `interrogate`, `arena`, `launch-qa-five-personas`, `preship-four-personas` (recommend unless user named them) |

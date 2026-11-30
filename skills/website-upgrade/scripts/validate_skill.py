@@ -17,6 +17,18 @@ NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 FM_RE = re.compile(r"^---\n(.*?)\n---\n", re.S)
 REF_RE = re.compile(r"references/([A-Za-z0-9._-]+)")
 SCRIPT_RE = re.compile(r"scripts/([A-Za-z0-9._-]+)")
+MAX_DESCRIPTION_CHARS = 220
+
+
+def _unquote_yaml_scalar(val: str) -> str:
+    val = val.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+        quote = val[0]
+        inner = val[1:-1]
+        if quote == '"':
+            return inner.replace('\\"', '"').replace("\\\\", "\\")
+        return inner.replace("''", "'")
+    return val
 
 
 def parse_frontmatter(text: str) -> dict[str, str]:
@@ -30,7 +42,7 @@ def parse_frontmatter(text: str) -> dict[str, str]:
         if ":" not in raw:
             raise ValueError(f"malformed frontmatter line: {raw}")
         key, val = raw.split(":", 1)
-        data[key.strip()] = val.strip().strip('"')
+        data[key.strip()] = _unquote_yaml_scalar(val)
     return data
 
 
@@ -67,8 +79,8 @@ def main() -> int:
         errors.append(f"invalid name {name!r}")
     if name != root.name:
         errors.append(f"name {name!r} does not match directory {root.name!r}")
-    if not desc or len(desc) > 1024:
-        errors.append(f"description length {len(desc)} must be 1-1024")
+    if not desc or len(desc) > MAX_DESCRIPTION_CHARS:
+        errors.append(f"description length {len(desc)} must be 1-{MAX_DESCRIPTION_CHARS}")
     if "do not use" not in desc.lower():
         errors.append("description should include non-triggers")
 
@@ -80,6 +92,7 @@ def main() -> int:
         "scripts/parse_invocation.py",
         "scripts/check_adapters.py",
         "scripts/validate_findings.py",
+        "references/00-run-contract.md",
         "references/evidence.schema.json",
     ]
     for rel in required:

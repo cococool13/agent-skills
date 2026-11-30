@@ -1,40 +1,54 @@
 ---
 name: preship-four-personas
-description: "Use before shipping customer-facing copy or pages (landing, pricing, App Store, launch email): Customer, Competitor, Skeptic and Conversion review of messaging. Pairs with launch-qa-five-personas."
+description: "Review customer-facing copy or pages via Customer, Competitor, Skeptic, and Conversion lenses. Not for live browser QA (launch-qa-five-personas) or code edits."
+context: fork
+argument-hint: "<file path, URL, or pasted copy> [ICP and success action]"
 ---
 
 # Pre-ship 4-persona review
 
-Roundtable (`launch-qa-five-personas`) owns live browser UX on the preview or live URL. This skill owns messaging and positioning. Both must return PASS/SHIP with no blockers before ship. Review only: never edit, deploy, push, or submit.
+`launch-qa-five-personas` owns live browser UX, links, and runtime checks on the preview or live URL. This skill owns messaging, claims, and positioning. Review only: never edit code, deploy, push, submit, or loosen tests.
 
+## Inputs
 
-Goal: review one customer-facing artifact (landing, feature, ad, email, onboarding, App Store / marketing copy, or Workers/Pages site) for Cohen's iOS/Mac apps and Cloudflare Workers sites. Return findings that would change the ship. Do not rewrite the whole thing. Do not edit code, deploy, push, submit, or loosen tests. Gates run locally (GitHub-hosted CI is blocked).
+State what you used:
+- **Artifact:** file path, URL, or pasted copy (landing page, pricing, ad, email, onboarding, App Store listing, or marketing page).
+- **ICP:** who it is for in one line.
+- **Success action:** the one action the reader should take.
 
-Inputs (state what you used): the artifact (URL, file path, or pasted copy), who it's for (ICP in one line), and the one success action.
+## Deterministic pre-pass (for copy files)
+
+When reviewing local copy files, run the prose linter first and include any strong tells as evidence:
+
+```bash
+python3 "$HOME/.agents/skills/human-writing/lint.py" <copy-file> --strong
+```
+
+(If reviewing pasted copy, pipe it on stdin or note `not run` if no shell is available.)
 
 ## Personas (same artifact, four passes)
 
-1. CUSTOMER — Be the exact buyer. Flag confusion, irrelevance, claims you'd doubt, and what would make you leave. Check that the promise matches what the app/site actually does.
-2. COMPETITOR — Work for the strongest rival. Flag weak spots, easy attacks, copyable positioning, and lines that sound like every other AI/productivity app.
-3. SKEPTIC — Every claim needs proof. Flag vague, exaggerated, or unsupported lines; missing privacy/terms/renewal/price evidence; numbers or testimonials with no source.
-4. CONVERSION — Top to bottom. Flag every place someone must stop, think, search for context, or guess the next click (CTA clarity, pricing→checkout/TestFlight path, Workers preview vs production mismatch).
+1. **CUSTOMER** — Be the exact buyer. Flag confusion, irrelevance, claims you would doubt, and what would make you leave. Check that the promise matches what the product actually does.
+2. **COMPETITOR** — Work for the strongest rival. Flag weak spots, easy attacks, copyable positioning, and lines that sound like every other AI or productivity app.
+3. **SKEPTIC (copy & claims)** — Every claim needs proof. Flag vague, exaggerated, or unsupported statements; missing privacy, terms, renewal, or price disclosures in the copy; numbers or testimonials with no source.
+4. **CONVERSION** — Top to bottom. Flag every place someone must stop, think, search for context, or guess the next click (CTA clarity, value-to-price gap, pricing-to-checkout or TestFlight flow clarity).
 
 ## Output
 
-1. Verdict first line: SHIP or BLOCK.
-2. Findings table, sorted by severity then impact:
+1. **Verdict (line 1):** `SHIP` or `BLOCK`.
+2. **Findings table**, sorted by severity then impact:
 
 | # | Severity | Persona(s) | Finding | Change (where + what) | Why | Evidence |
 |---|----------|------------|---------|----------------------|-----|----------|
 
-Severity: Blocker (can't trust / can't act / missing legal or price proof) · Major (real friction or weak claim) · Nit (polish).
-Evidence required: `file:line`, a local command + its output, or a screenshot path. No invented metrics.
-3. Top 5 changes only (combine the four passes). Exact where + what + why. Not a full rewrite.
-4. Not run: any check you couldn't do, and why.
+- **Severity:** `Blocker` (can't trust / can't act / missing legal or price proof) · `Major` (real friction or weak claim) · `Nit` (polish).
+- **Evidence required:** `file:line`, an exact quoted line from pasted copy, a local command + its output (e.g., `lint.py`), or a screenshot path. No invented metrics.
+3. **Top 5 changes only** (combined across all four passes). Exact where + what + why. Not a full rewrite.
+4. **Not run:** any check you could not run, and why.
 
 ## Done when
 
-- All four personas ran on the same artifact.
-- Every finding has severity + evidence.
-- Top 5 changes listed; verdict is SHIP (no blockers) or BLOCK (name the blockers).
+- Deterministic pre-pass ran (when applicable) and all four personas reviewed the same artifact.
+- Every finding has severity and evidence.
+- Top 5 changes listed; verdict is `SHIP` (no blockers) or `BLOCK` (blockers named).
 - Nothing was edited, deployed, pushed, or submitted.

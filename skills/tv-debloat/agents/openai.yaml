@@ -1,0 +1,6 @@
+interface:
+  display_name: "TV Debloat"
+  short_description: "Speed up, clean, and de-track any TV safely and reversibly"
+  default_prompt: "Use $tv-debloat to detect my TV, interview me one question at a time, show a full reversible plan, and apply approved changes with before/after measurements and one-command undo."
+policy:
+  allow_implicit_invocation: false

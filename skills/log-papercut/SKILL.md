@@ -1,6 +1,6 @@
 ---
 name: log-papercut
-description: "Log a shipping, CI, hook, or tooling papercut to ~/Projects/_ops/reports/papercuts.jsonl so slow or broken steps get fixed at the source."
+description: "Use when a check, hook, build, test, or deploy step wastes time, flakes, or fails for an infra reason so it gets logged and fixed at the source. Not for product bugs or feature requests."
 user-invocable: true
 metadata:
   short-description: "Record CI/shipping friction at the source"
@@ -10,10 +10,10 @@ metadata:
 
 Use this habit whenever a check, hook, build, test, or deploy step wastes time, flakes, or fails for an infrastructure reason.
 
-Run:
+Run the bundled logger (or `.ci/bin/log-papercut` if the repo provides one):
 
 ```bash
-.ci/bin/log-papercut \
+python3 ~/.agents/skills/log-papercut/scripts/log_papercut.py \
   --category <ci-slow|flake|hook|deploy|e2e|tooling> \
   --summary "<one-line description>" \
   --impact "<time lost or failure mode>" \
@@ -21,7 +21,7 @@ Run:
   --fix "<suggested source-level fix>"
 ```
 
-(If the current repo has not yet synced `.ci/bin/log-papercut`, run `~/.agents/ci/bin/log-papercut`.)
+Appends one JSON line to `~/Projects/_ops/reports/papercuts.jsonl` (override with `--log` or `$PAPERCUTS_LOG`).
 
 Rules:
 - Log once per distinct root cause; do not spam duplicate lines in a retry loop.

@@ -186,8 +186,8 @@ def audit(root: Path, overlays: Path) -> dict:
     for overlay in sorted(overlays.glob('*.txt')) if overlays.is_dir() else []:
         description = overlay.read_text().strip()
         name = overlay.stem
-        if not description or '\n' in description or len(description) > 240:
-            errors.append(f'{name}: overlay must be one nonempty line of at most 240 characters')
+        if not description or '\n' in description or len(description) > 220:
+            errors.append(f'{name}: overlay must be one nonempty line of at most 220 characters')
         target = root / name / 'SKILL.md'
         if '__' in name:
             parent, child = name.split('__', 1)
@@ -226,7 +226,7 @@ def main() -> int:
     parser.add_argument('--rules', type=Path, action='append', help='Rule roots; defaults to this user’s Cursor and Claude rules')
     parser.add_argument('--listing-root', type=Path, action='append',
                         help='Skill folders one client lists; defaults to ~/.claude/skills')
-    parser.add_argument('--listing-fraction', type=float, default=0.02, help='skillListingBudgetFraction')
+    parser.add_argument('--listing-fraction', type=float, default=0.04, help='skillListingBudgetFraction')
     parser.add_argument('--context-tokens', type=int, default=200000, help='Smallest context window in use')
     args = parser.parse_args()
     result = audit(args.root, args.overlays)

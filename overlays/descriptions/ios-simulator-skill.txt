@@ -1,1 +1,0 @@
-Use for simulator jobs Device MCP lacks: privacy grants, push payloads, log streaming, hang watch, screenshot visual diff. Not for build, test, tap, type or screenshots.

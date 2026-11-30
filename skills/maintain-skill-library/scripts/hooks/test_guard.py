@@ -12,6 +12,8 @@ of Claude Code 2.1.x, Codex, and Cursor, and checks the exact output schema:
   allow = {"permission": "allow"}.
 - Malformed input: exit 2 (every client blocks).
 """
+import atexit
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import subprocess
@@ -19,6 +21,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+POOL = ThreadPoolExecutor(max_workers=min(16, (os.cpu_count() or 4) * 2))
+atexit.register(POOL.shutdown, wait=False)
 
 HOOKS = Path(sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else Path(__file__).parent)
 HOME = os.path.expanduser("~")
@@ -389,8 +394,7 @@ def read_input(client, path):
 
 
 class GuardContract(unittest.TestCase):
-    def check(self, hook, client, data, expect):
-        r = run(hook, data)
+    def _assert_result(self, client, expect, r):
         self.assertEqual(r.returncode, 0, r.stderr)
         if client in ("claude", "codex"):
             if expect == "allow":
@@ -414,11 +418,15 @@ class GuardContract(unittest.TestCase):
                 self.assertTrue(out.get("user_message"))
                 self.assertTrue(set(out) <= {"permission", "user_message", "agent_message"})
 
+    def check(self, hook, client, data, expect):
+        self._assert_result(client, expect, run(hook, data))
+
     def matrix(self, commands, expect):
-        for client in ("claude", "codex", "cursor"):
-            for command in commands:
-                with self.subTest(client=client, command=command):
-                    self.check("guard-shell.py", client, shell_input(client, command), expect)
+        jobs = [(client, command) for client in ("claude", "codex", "cursor") for command in commands]
+        results = list(POOL.map(lambda job: run("guard-shell.py", shell_input(job[0], job[1])), jobs))
+        for (client, command), r in zip(jobs, results):
+            with self.subTest(client=client, command=command):
+                self._assert_result(client, expect, r)
 
     def test_deny(self):
         self.matrix(DENY + EXTRA_DENY, "deny")
@@ -448,12 +456,32 @@ class GuardContract(unittest.TestCase):
         ], "ask")
         self.matrix([f'python3 "{script}"; cat .env'], "deny")
 
+    def test_ci_bin_ship_is_safe_but_other_ship_scripts_stay_gated(self):
+        self.matrix([
+            ".ci/bin/ship",
+            "./.ci/bin/ship",
+            ".ci/bin/ship --dry-run",
+            "./.ci/bin/ship --no-merge",
+            ".ci/bin/ship --dry-run --no-merge",
+            "bash .ci/bin/ship --no-merge",
+            "~/.agents/ci/bin/ship --dry-run",
+        ], "allow")
+        self.matrix([
+            ".ci/bin/ship --unknown",
+            "bash scripts/ship.sh",
+            "./ship.sh",
+            "/tmp/ship",
+            ".ci/bin/ship && wrangler deploy",
+            "gh pr merge 1 --squash",
+        ], "ask")
+        self.matrix([".ci/bin/ship; cat .env"], "deny")
+
     def test_one_use_approval_receipt(self):
         command = "wrangler deploy"
         with tempfile.TemporaryDirectory() as home:
             env = {**os.environ, "HOME": home}
             issued = subprocess.run(
-                [sys.executable, str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
+                [str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
                 text=True, capture_output=True, timeout=10, env=env,
             )
             self.assertEqual(issued.returncode, 0, issued.stderr)
@@ -467,7 +495,7 @@ class GuardContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = {**os.environ, "HOME": home}
             issued = subprocess.run(
-                [sys.executable, str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
+                [str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
                 text=True, capture_output=True, timeout=10, env=env,
             )
             self.assertEqual(issued.returncode, 0, issued.stderr)
@@ -497,6 +525,7 @@ class GuardContract(unittest.TestCase):
         self.matrix(W3_ALLOW, "allow")
 
     def test_codex_patch_and_js(self):
+        jobs = []
         for client in ("claude", "codex"):
             for tool, field, cases in (("apply_patch", "command", PATCH_CASES), ("js", "code", JS_CASES)):
                 for text, expect in cases:
@@ -504,8 +533,11 @@ class GuardContract(unittest.TestCase):
                             "tool_input": {field: text}, "tool_use_id": "t"}
                     if client == "codex":
                         data["model"] = "gpt-fixture"
-                    with self.subTest(client=client, tool=tool, text=text):
-                        self.check("guard-shell.py", client, data, expect)
+                    jobs.append((client, tool, text, expect, data))
+        results = list(POOL.map(lambda j: run("guard-shell.py", j[4]), jobs))
+        for (client, tool, text, expect, _), r in zip(jobs, results):
+            with self.subTest(client=client, tool=tool, text=text):
+                self._assert_result(client, expect, r)
 
     def test_grok_tool_names(self):
         secret = HOME + "/.agents/mcp.env"
@@ -522,11 +554,15 @@ class GuardContract(unittest.TestCase):
             ("guard-shell.py", {"toolName": "search_replace", "toolInput": {"file_path": ".env", "old_string": "a", "new_string": "b"}}, "deny"),
             ("guard-shell.py", {"toolName": "run_terminal_command", "toolInput": {"command": "git status"}, "toolInputTruncated": True}, "deny"),
         ]
-        for event_key in ("hook_event_name", "hookEventName"):
-            for hook, body, expect in cases:
-                data = {event_key: "PreToolUse", "cwd": CWD, **body}
-                with self.subTest(event_key=event_key, hook=hook, tool=body["toolName"], expect=expect):
-                    self.check(hook, "claude", data, expect)
+        jobs = [
+            (event_key, hook, body, expect, {event_key: "PreToolUse", "cwd": CWD, **body})
+            for event_key in ("hook_event_name", "hookEventName")
+            for hook, body, expect in cases
+        ]
+        results = list(POOL.map(lambda j: run(j[1], j[4]), jobs))
+        for (event_key, hook, body, expect, _), r in zip(jobs, results):
+            with self.subTest(event_key=event_key, hook=hook, tool=body["toolName"], expect=expect):
+                self._assert_result("claude", expect, r)
 
     def test_ci_guard_rules_migrated_into_guard_shell(self):
         self.matrix([
@@ -578,14 +614,13 @@ class GuardContract(unittest.TestCase):
             ("deny-env-read.py", "read_file", {"Path": "README.md"}, "allow"),
             ("deny-env-read.py", "grep_search", {"SearchPath": HOME, "Query": "TOKEN"}, "deny"),
         ]
-        for hook, tool, args, expect in cases:
-            payload = {
-                "hookEventName": "PreToolUse",
-                "cwd": CWD,
-                "toolCall": {"id": "toolu_1", "name": tool, "args": args},
-            }
+        jobs = [
+            (hook, tool, expect, {"hookEventName": "PreToolUse", "cwd": CWD, "toolCall": {"id": "toolu_1", "name": tool, "args": args}})
+            for hook, tool, args, expect in cases
+        ]
+        results = list(POOL.map(lambda j: run(j[0], j[3]), jobs))
+        for (hook, tool, expect, _), r in zip(jobs, results):
             with self.subTest(hook=hook, tool=tool, expect=expect):
-                r = run(hook, payload)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 out = json.loads(r.stdout)
                 self.assertEqual(out.get("decision"), expect)
@@ -595,22 +630,30 @@ class GuardContract(unittest.TestCase):
                     self.assertTrue(out.get("reason"))
 
     def test_read_tool(self):
-        for client in ("claude", "codex", "cursor"):
+        jobs = [
+            (client, path, expect)
+            for client in ("claude", "codex", "cursor")
             for path, expect in ((HOME + "/.agents/mcp.env", "deny"), (HOME + "/.codex/auth.json", "deny"),
-                                 ("site/.dev.vars", "deny"), ("README.md", "allow"), (".env.example", "allow")):
-                with self.subTest(client=client, path=path):
-                    self.check("deny-env-read.py", client, read_input(client, path), expect)
+                                 ("site/.dev.vars", "deny"), ("README.md", "allow"), (".env.example", "allow"))
+        ]
+        results = list(POOL.map(lambda j: run("deny-env-read.py", read_input(j[0], j[1])), jobs))
+        for (client, path, expect), r in zip(jobs, results):
+            with self.subTest(client=client, path=path):
+                self._assert_result(client, expect, r)
 
     def test_fail_closed(self):
-        for hook in ("guard-shell.py", "deny-env-read.py"):
-            for raw in ("not json", "[]", ""):
-                with self.subTest(hook=hook, raw=raw):
-                    self.assertEqual(run(hook, raw).returncode, 2)
+        jobs = [(hook, raw) for hook in ("guard-shell.py", "deny-env-read.py") for raw in ("not json", "[]", "")]
+        results = list(POOL.map(lambda j: run(j[0], j[1]), jobs))
+        for (hook, raw), r in zip(jobs, results):
+            with self.subTest(hook=hook, raw=raw):
+                self.assertEqual(r.returncode, 2)
 
     def test_executables(self):
         for hook in ("guard-shell.py", "deny-env-read.py"):
-            first = (HOOKS / hook).read_text().splitlines()[0]
-            self.assertEqual(first, "#!/usr/bin/python3")
+            head = (HOOKS / hook).read_bytes()[:32]
+            is_python = head.startswith(b"#!/usr/bin/python3\n")
+            is_macho = head[:4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe")
+            self.assertTrue(is_python or is_macho, f"unexpected executable header for {hook}: {head[:16]!r}")
             self.assertTrue(os.access(HOOKS / hook, os.X_OK))
 
 

@@ -6,6 +6,23 @@ from ship_release import capture, read_json
 from ship_state import Blocked, Journal
 
 
+def build_pr_body(journal: Journal, main: str) -> str:
+    summary = journal.data.get('summary', 'Merge repository work')
+    candidate = journal.data.get('candidate_sha', '')[:12] or 'HEAD'
+    checks = journal.data.get('checks', [])
+    checks_line = f'{len(checks)} check(s) passed.' if checks else 'Checks passed.'
+    rollback = journal.data.get('rollback') or f'Revert the squash commit on `{main}` (`git revert <merge-sha>`).'
+    observability = journal.data.get('observability') or f'Verify CI checks and post-deploy smoke/health checks for `{candidate}`.'
+    risk = journal.data.get('risk') or 'Standard release PR validated in an isolated checkout before merge.'
+    return (
+        f'{summary}\n\n'
+        f'{checks_line}\n\n'
+        f'Rollback: {rollback}\n'
+        f'Observability: {observability}\n'
+        f'Risk: {risk}\n'
+    )
+
+
 def integrate(checkout, remote, main, journal: Journal, timeout=1800):
     candidate = journal.data.setdefault('candidate_sha', journal.data['validated_sha'])
     branch = 'ship/' + journal.data['run_id']
@@ -41,7 +58,7 @@ def integrate(checkout, remote, main, journal: Journal, timeout=1800):
         if journal.intent('pr-create'):
             result = capture(['gh', 'pr', 'create', '--head', branch, '--base', main,
                               '--title', journal.data.get('summary', 'Merge repository work'),
-                              '--body', 'Checks passed.'], checkout)
+                              '--body', build_pr_body(journal, main)], checkout)
             if result.returncode:
                 raise Blocked('PR creation did not confirm success; reconcile its recorded head before any new operation')
         pr = existing()
@@ -54,7 +71,7 @@ def integrate(checkout, remote, main, journal: Journal, timeout=1800):
     if pr['state'] != 'MERGED':
         operation = journal.data.get('operations', {}).get('pr-merge', {})
         if operation.get('status') != 'uncertain' and journal.intent('pr-merge'):
-            result = capture(['gh', 'pr', 'merge', str(pr['number']), '--merge', '--auto',
+            result = capture(['gh', 'pr', 'merge', str(pr['number']), '--squash', '--auto',
                               '--match-head-commit', candidate], checkout)
             if result.returncode:
                 raise Blocked('PR merge did not confirm success; read PR/check status instead of repeating it')
