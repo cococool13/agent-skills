@@ -109,6 +109,7 @@ collect late work.
   Follow `deploy-cloudflare` for Cloudflare account/environment/rollback details.
   Native scripts may notarize or upload to TestFlight; never submit to App Review
   without Cohen's explicit yes.
+- After a Mac app is notarized, run these read-only checks: `spctl --assess --verbose --type execute <app>`, `xcrun stapler validate <app-or-dmg>`, and confirm the newest appcast item has `sparkle:edSignature` and a length. Commands and context: mac-app-upgrade's `references/08-distribution-updates.md`.
 - After release, exercise the changed flow in a real browser/app (HTTP 200 alone
   is not proof). Name any unavailable verification capability explicitly.
 
