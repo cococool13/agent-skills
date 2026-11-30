@@ -18,6 +18,19 @@ Cohen's agents share one setup on this Mac. Ardia is the agents' browser. Search
 - Plain docs or an API with no login: `curl` or the client's web fetch is fine. Use Ardia when logins, JavaScript or the user's session matter.
 - Don't use Playwright, Chrome, Claude in Chrome or the client's own computer-use tools for this unless Cohen names them.
 
+## Finish in one call
+
+Model turns, not the browser, are most of a browsing task's time (about 80% when measured). Aim for one tool call that opens, waits on a page signal, extracts and closes.
+
+- GitHub: use `gh`, not the browser.
+- `scripts/abx` (in this skill's folder) does the common jobs in one call and prints JSON. It closes its own tabs and never signs in, submits, sends or buys:
+  - `abx pages <url>... --grep '<regex>' [--slider <volume>]`: text of several pages at once (pricing, docs, comparisons).
+  - `abx form <url> --fill 'label:title=…' --fill 'label:description=line1\nline2'`: fills up to the submit button, reads the fields back, reports the button, never clicks it.
+  - `abx mac read <bundle-id> [--url <deep-link>] [--query <text>]`: a Mac app window as text, no screenshot. It reports `was_running`; quit the app if that is false.
+  - `abx cf get <api-v4-path>`: a Cloudflare API read through the signed-in dashboard.
+  - `--out <file>` writes the answer in the same call. Results are final: don't re-check them in the browser.
+- Anything else: one `ardia browse read <url>…` or one `ardia browse script`. Wait with `page.wait('<selector>')` or `page.wait({fn})`, never `wait <ms>` or reload-and-hope. Read text (`read`, `query`, `form`), don't screenshot.
+
 ## Stay in the background
 
 - `ardia browse open <url>` opens a background tab of your own. Use `ardia browse here` or `tab active` only when Cohen asks about the page he is on.
