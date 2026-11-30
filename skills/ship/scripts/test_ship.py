@@ -746,6 +746,19 @@ class ScanTests(unittest.TestCase):
         with patch.object(ship.shutil, 'which', return_value=None):
             self.assertFalse(ship.scan(Path('/unused'), 'origin')['ok'])
 
+    def test_clean_exit_with_a_logged_error_blocks(self):
+        err = '10:36AM ERR error="stderr is not empty"\n10:36AM INF no leaks found\n'
+        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
+             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', err)):
+            result = ship.scan(Path('/unused'), 'origin')
+        self.assertFalse(result['ok'])
+        self.assertIn('reported an error', result['summary'])
+
+    def test_clean_exit_with_only_info_logs_passes(self):
+        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
+             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '10:36AM INF no leaks found\n')):
+            self.assertTrue(ship.scan(Path('/unused'), 'origin')['ok'])
+
     def test_scanner_output_is_not_exposed(self):
         with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
              patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, 'sensitive diagnostic', '')):
