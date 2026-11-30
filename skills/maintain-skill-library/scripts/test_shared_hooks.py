@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-HOOKS = Path(__file__).parent / 'hooks'
+HOOKS = Path(os.environ.get('HOOKS_DIR') or (Path(__file__).parent / 'hooks'))
 
 
 class SharedHookTests(unittest.TestCase):
