@@ -226,7 +226,7 @@ def main() -> int:
     parser.add_argument('--rules', type=Path, action='append', help='Rule roots; defaults to this user’s Cursor and Claude rules')
     parser.add_argument('--listing-root', type=Path, action='append',
                         help='Skill folders one client lists; defaults to ~/.claude/skills')
-    parser.add_argument('--listing-fraction', type=float, default=0.02, help='skillListingBudgetFraction')
+    parser.add_argument('--listing-fraction', type=float, default=0.04, help='skillListingBudgetFraction')
     parser.add_argument('--context-tokens', type=int, default=200000, help='Smallest context window in use')
     args = parser.parse_args()
     result = audit(args.root, args.overlays)

@@ -9,9 +9,9 @@ SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC="$SCRIPTS_DIR/hooks"
 CRATE="$SRC/agent-hooks"
 DEST="${HOME}/.agents/hooks"
-NATIVE_HOOKS=(guard-shell.py deny-env-read.py approve-once.py session-budget.py stop-check.py)
-EXTRA_FILES=(lint-dirty.py test_guard.py)
-LOCKED=(agent-hooks guard-shell.py deny-env-read.py approve-once.py)
+NATIVE_HOOKS=(guard-shell.py deny-env-read.py approve-once.py session-budget.py stop-check.py lint-dirty.py)
+EXTRA_FILES=(test_guard.py)
+LOCKED=(agent-hooks guard-shell.py deny-env-read.py approve-once.py lint-dirty.py)
 
 if command -v cargo >/dev/null 2>&1 && [ -f "$CRATE/Cargo.toml" ]; then
   cargo build --release --manifest-path "$CRATE/Cargo.toml"
@@ -26,9 +26,10 @@ if command -v cargo >/dev/null 2>&1 && [ -f "$CRATE/Cargo.toml" ]; then
   done
 
   /usr/bin/python3 "$SRC/test_guard.py" "$STAGE"
-  HOOKS_DIR="$STAGE" /usr/bin/python3 -m unittest "$SCRIPTS_DIR/test_shared_hooks.py"
+  HOOKS_DIR="$STAGE" /usr/bin/python3 -m unittest discover -s "$SCRIPTS_DIR" -p test_shared_hooks.py
   "$STAGE/session-budget.py" --selftest
   "$STAGE/stop-check.py" --selftest
+  "$STAGE/lint-dirty.py" --selftest
 
   mkdir -p "$DEST"
   chmod 700 "$DEST"
@@ -54,9 +55,10 @@ if command -v cargo >/dev/null 2>&1 && [ -f "$CRATE/Cargo.toml" ]; then
   done
 
   /usr/bin/python3 "$DEST/test_guard.py" "$DEST"
-  HOOKS_DIR="$DEST" /usr/bin/python3 -m unittest "$SCRIPTS_DIR/test_shared_hooks.py"
+  HOOKS_DIR="$DEST" /usr/bin/python3 -m unittest discover -s "$SCRIPTS_DIR" -p test_shared_hooks.py
   "$DEST/session-budget.py" --selftest
   "$DEST/stop-check.py" --selftest
+  "$DEST/lint-dirty.py" --selftest
   echo "synced native agent-hooks (${#NATIVE_HOOKS[@]} hooks + ${#EXTRA_FILES[@]} extras) to $DEST"
 else
   FILES=(guard-shell.py deny-env-read.py approve-once.py session-budget.py lint-dirty.py stop-check.py test_guard.py)

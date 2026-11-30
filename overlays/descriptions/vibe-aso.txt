@@ -1,1 +1,0 @@
-Use when running an ASO pass across several locales: keyword research, metadata, localization, screenshot copy, pricing. Single-locale listing work goes to aso.

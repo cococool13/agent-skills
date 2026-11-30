@@ -16,6 +16,7 @@ python3 scripts/check_catalog.py
 
 echo '== Description overlays: one "Use ..." line, at most 220 characters'
 for f in overlays/descriptions/*.txt; do
+  [ -e "$f" ] || continue
   line=$(head -1 "$f")
   [ "$(wc -l <"$f" | tr -d ' ')" = 1 ] && [ ${#line} -le 220 ] && [ "${line#Use}" != "$line" ] || { echo "bad overlay: $f"; exit 1; }
 done

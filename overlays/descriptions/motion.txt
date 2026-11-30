@@ -1,1 +1,0 @@
-Use when writing Motion (motion/react, motion-v) or CSS animations, springs, MotionScore audits, Motion docs search, or Motion upgrades.
