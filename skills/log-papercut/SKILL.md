@@ -1,6 +1,6 @@
 ---
 name: log-papercut
-description: "Use when a check, hook, build, test, or deploy step wastes time, flakes, or fails for an infrastructure reason so it gets logged and fixed at the source."
+description: "Use when a check, hook, build, test, or deploy step wastes time, flakes, or fails for an infra reason so it gets logged and fixed at the source. Not for product bugs or feature requests."
 user-invocable: true
 metadata:
   short-description: "Record CI/shipping friction at the source"

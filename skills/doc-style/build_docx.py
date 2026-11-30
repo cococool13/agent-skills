@@ -37,6 +37,12 @@ except ModuleNotFoundError:  # no python-docx here: run again under uv, which re
     os.environ["DOC_STYLE_UV"] = "1"
     os.execv(_uv, [_uv, "run", "--quiet", "--script", os.path.abspath(sys.argv[0])] + sys.argv[1:])
 import re, copy
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from md_parser import (
+    NBSP, UNITS, MONTHS, PROTECT, smarten,
+    INLINE, host_of, NUMERIC, is_numeric_cell,
+    table_widths, NUMBERED, split_row, parse, table_rows,
+)
 from docx import Document
 from docx.shared import Pt, Inches, RGBColor, Emu
 from docx.enum.text import WD_LINE_SPACING, WD_ALIGN_PARAGRAPH
@@ -137,35 +143,11 @@ def border(el, side, val, sz=0, color="auto"):
 
 
 # ---------------------------------------------------------------- typography
-NBSP = "\u00a0"
-UNITS = r"AM|PM|am|pm|a\.m\.|p\.m\.|GB|MB|KB|TB|kg|km|mi|ft|lb|oz|min|mins|hr|hrs|sec|ms|px|pt|mph|seats|people|guests|days|weeks|months|years|hours|minutes|percent"
-MONTHS = r"Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December"
-PROTECT = re.compile(r"(https?://\S+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|edu|net|io|ai|app|gov|ngo)(?:/\S*)?\b)")
-
-def smarten(s):
-    parts = PROTECT.split(s)
-    for i in range(0, len(parts), 2):          # even parts are ordinary text
-        t = parts[i]
-        t = t.replace("...", "\u2026")
-        t = re.sub(r"(?<![\d-])(\d{1,4})-(\d{1,4})(?![\d-])", "\\1\u2013\\2", t)
-        t = re.sub(r'(^|[\s(\[{\u2014\u2013-])"', "\\1\u201c", t); t = t.replace('"', "\u201d")
-        t = re.sub(r"(^|[\s(\[{\u2014\u2013-])'(?=\w)", "\\1\u2018", t); t = t.replace("'", "\u2019")
-        t = re.sub(r"(\d) (%s)\b" % UNITS, "\\1" + NBSP + "\\2", t)
-        t = re.sub(r"\b(%s)\.? (\d)" % MONTHS, lambda m: m.group(0).replace(" ", NBSP), t)
-        t = re.sub(r"\b(Week|Section|Step|Table|Figure|No\.|Version|v) (\d)", lambda m: m.group(1) + NBSP + m.group(2), t)
-        parts[i] = t
-    return "".join(parts)
-
 SMART = True
 LINKIFY = True    # a bare URL becomes a link labelled with its domain; check_doc.py turns this off to see the page as written
 def sm(s): return smarten(s) if SMART else s
 
 # ---------------------------------------------------------------- inline
-INLINE = re.compile(r"(\*\*[^*]+\*\*|(?<![\w*])\*[^*\s][^*]*\*(?![\w*])|`[^`]+`|\[[^\]]+\]\([^)]+\)|https?://[^\s)\x00]+)")
-
-def host_of(url):
-    m = re.match(r"https?://(?:www\.)?([^/?#]+)", url); return m.group(1) if m else url
-
 def add_inline(p, text, base_bold=False, base_italic=False):
     for part in INLINE.split(text):
         if not part: continue
@@ -247,9 +229,6 @@ def page_footer(doc):
     sec.footer_distance = Inches(0.5)
 
 # ---------------------------------------------------------------- tables
-NUMERIC = re.compile(r"^[\s$\u20ac\u00a3~\u2248+\u2212-]*[\d.,]+\s*(%|x|[KMB]|k|billion|million|thousand)?\s*$")
-def is_numeric_cell(s): return bool(NUMERIC.match(s.strip())) and any(c.isdigit() for c in s)
-
 def add_table(doc, header, rows, widths=(1.4, 5.1)):
     t = doc.add_table(rows=1 + len(rows), cols=len(header))
     t.autofit = False
@@ -279,57 +258,7 @@ def add_table(doc, header, rows, widths=(1.4, 5.1)):
     for gc, w in zip(t._tbl.tblGrid.findall(qn("w:gridCol")), widths): gc.set(qn("w:w"), str(int(w * 1440)))
     return t
 
-def table_widths(rows):
-    n = len(rows[0]); total = 6.0
-    if n == 2 and max(len(r[0]) for r in rows) <= 24: return (total * 0.22, total * 0.78)   # label and value: the mockup's 22 percent
-    lens = [max(len(re.sub(r"\]\([^)]*\)", "", r[i] if i < len(r) else "")) for r in rows) for i in range(n)]
-    w = [max(8, min(l, 90)) ** 0.75 for l in lens]; k = total / sum(w)
-    return tuple(x * k for x in w)
-
-NUMBERED = r"^(\d+[.)]|\d+(\.\d+)+[.)]?)\s+(?=\S)"
-
-def split_row(line):
-    line = line.strip().strip("|")
-    cells = re.split(r"(?<!\\)\|", line)
-    return [c.replace("\\|", "|").replace("<br>", " ").replace("<br/>", " ").strip() for c in cells]
-
 # ---------------------------------------------------------------- build
-def parse(md):
-    """Markdown to a flat list of blocks: ("h1".."h4", text), ("p", text), ("bullet", text, indent),
-    ("num", text, n), ("quote", text), ("row", [cells]). build_html.py reads the same list."""
-    lines = md.replace("\r\n", "\n").split("\n")
-    items, para_buf, in_code = [], [], False
-    def flush_para():
-        nonlocal para_buf
-        if para_buf:
-            text = ""
-            for k, (t, hard) in enumerate(para_buf):
-                text += t + ("" if k == len(para_buf) - 1 else ("\x00" if hard else " "))
-            items.append(("p", text)); para_buf = []
-    for line in lines:
-        s_ = line.strip()
-        if s_.startswith("```"): flush_para(); in_code = not in_code; continue
-        if in_code:
-            if s_: items.append(("quote", s_))
-            continue
-        if not s_: flush_para(); continue
-        if re.fullmatch(r"(-{3,}|\*{3,}|_{3,}|={3,})", s_): flush_para(); continue
-        if s_.startswith("|"): flush_para(); items.append(("row", split_row(s_))); continue
-        m = re.match(r"^(#{1,4})\s+(.*)$", s_)
-        if m: flush_para(); items.append(("h" + str(len(m.group(1))), m.group(2).strip())); continue
-        m = re.match(r"^(\s*)([-*+])\s+(?:\[[ xX]\]\s+)?(.*)$", line)
-        if m: flush_para(); items.append(("bullet", m.group(3).strip(), len(m.group(1)))); continue
-        m = re.match(r"^(\s*)(\d+)[.)]\s+(.*)$", line)
-        if m: flush_para(); items.append(("num", m.group(3).strip(), int(m.group(2)))); continue
-        if s_.startswith(">"): flush_para(); items.append(("quote", s_.lstrip("> ").strip())); continue
-        if line.startswith("  ") and not para_buf and items and items[-1][0] in ("bullet", "num"):
-            last = items[-1]; items[-1] = (last[0], last[1] + " " + s_) + tuple(last[2:]); continue
-        para_buf.append((s_.rstrip("\\").rstrip() if s_.endswith("\\") else s_, line.endswith("  ") or s_.endswith("\\")))
-    flush_para()
-    return items
-
-def table_rows(rows): return [r for r in rows if not all(re.fullmatch(r":?-{2,}:?", c.strip()) for c in r)]
-
 def build(md, out, smart=True, footer="auto", keep_numbers=False, linkify=True):
     global SMART, LINKIFY; SMART, LINKIFY = smart, linkify
     doc = Document(); setup(doc); doc.core_properties.author = ""

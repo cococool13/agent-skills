@@ -1,11 +1,11 @@
 ---
 name: agent-browsing
-description: "Use before opening, reading, or acting on a web page or operating a Mac app; picks Ardia or cua-driver and enforces browser handoff rules."
+description: "Use before opening, reading, or acting on a web page or operating a Mac app; picks Ardia or cua-driver and enforces browser handoff rules. Skip for plain curl or API fetches without login."
 ---
 
 # Agent browsing and computer use
 
-Cohen's agents share one setup on this Mac. Ardia is the agents' browser. Search is Cohen's own browser and his default: never drive it, open tabs in it or change the default.
+Cohen's agents share one setup on this Mac. Ardia is the agents' browser. Search is Cohen's own browser and his default: never drive it, open tabs in it, run `open https://...` (which launches Search), or change the default.
 
 ## Pick the tool
 
@@ -26,8 +26,8 @@ Cohen's agents share one setup on this Mac. Ardia is the agents' browser. Search
 
 ## Close what you open
 
-- End every task with `ardia browse close` (it closes only the tabs your session opened).
-- OpenCode Browse: close your tabs with its `tabs` tool (`browse tabs close --tab <id>`).
+- End every task with `ardia browse close` (it closes only the tabs your session opened), except tabs left open for an active handoff.
+- OpenCode Browse: close your tabs with its `tabs` MCP tool (there is no `browse tabs close` CLI subcommand), or close Ardia session tabs with `ardia browse close`—again, except tabs left open for an active handoff.
 - cua-driver: quit only apps you launched, and only if they weren't already running.
 
 ## Hand off to Cohen
@@ -47,6 +47,6 @@ How:
 
 ## If it's broken
 
-- `ardia browse` says it can't reach Ardia: open Ardia (`open -a Ardia`) and retry once. Command line control must be on (Settings › Plugins › Command Line).
+- `ardia browse` says it can't reach Ardia: launch Ardia in the background (`open -g -a Ardia`) and retry once. Command line control must be on (`Settings > "Let the ardia command control Ardia"`).
 - OpenCode Browse not paired: run `browse status`. If it isn't paired, ask Cohen to run `browse pair` and enter the code in the extension's Options in Ardia.
 - cua-driver permission errors: run `cua-driver permissions status`. If a grant is missing, ask Cohen to run `ardia computer permissions grant` and switch CuaDriver on in System Settings.

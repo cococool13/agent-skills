@@ -7,6 +7,15 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); SK=$(cd "$HERE/../.." && pwd)
 MOCK_PNG=${1:-$SK/../doc-style-mockups/06-long-read-eb-garamond.png}; MOCK_HTML=${2:-${MOCK_PNG%.png}.html}
+if [ ! -f "$MOCK_PNG" ]; then
+  echo "FAIL: MOCK_PNG not found: $MOCK_PNG" >&2
+  echo "Usage: sh tests/proof/render_proof.sh /path/to/06-long-read-eb-garamond.png [/path/to/06-long-read-eb-garamond.html]" >&2
+  exit 1
+fi
+if [ ! -f "$MOCK_HTML" ]; then
+  echo "FAIL: MOCK_HTML not found: $MOCK_HTML" >&2
+  exit 1
+fi
 OUT=${TMPDIR:-/tmp}/doc-style-proof; rm -rf "$OUT"; mkdir -p "$OUT"; cd "$OUT"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 python3 "$SK/build_docx.py" "$HERE/mockup-content.md" long-read.docx

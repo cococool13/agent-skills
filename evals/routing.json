@@ -1,26 +1,51 @@
 {
-  "version": 1,
-  "description": "Positive and near-miss negative routing test cases for cococool13/agent-skills.",
+  "version": 2,
+  "description": "Positive and near-miss negative routing test cases covering all 28 personal skills in cococool13/agent-skills.",
   "cases": [
+    {
+      "prompt": "Open Stripe's dashboard in a browser and export this month's invoice CSV.",
+      "expected": "agent-browsing",
+      "not_expected": ["web-research-routing", "stack-check"]
+    },
+    {
+      "prompt": "Audit my entire AI setup across Claude Code, Codex, Cursor, hooks, and MCP servers.",
+      "expected": "ai-stack-audit",
+      "not_expected": ["maintain-skill-library", "create-hook"]
+    },
     {
       "prompt": "Audit my iOS app's StoreKit 2 purchase flow and state machine before TestFlight.",
       "expected": "app-upgrade",
       "not_expected": ["mac-app-upgrade", "repo-upgrade"]
     },
     {
-      "prompt": "Audit my macOS menu bar app for TCC permissions, Sparkle updates, and Swift concurrency bugs.",
-      "expected": "mac-app-upgrade",
-      "not_expected": ["app-upgrade", "repo-upgrade"]
+      "prompt": "Build an interactive .canvas.tsx architecture explorer for this repo.",
+      "expected": "canvas",
+      "not_expected": ["mobbin-design", "doc-style"]
     },
     {
-      "prompt": "Audit my Cloudflare Workers landing page for SEO, accessibility, headers, and conversion leaks.",
-      "expected": "website-upgrade",
-      "not_expected": ["deploy-cloudflare", "launch-qa-five-personas"]
+      "prompt": "Repair my Codex PreToolUse hook in ~/.codex/hooks.json.",
+      "expected": "create-hook",
+      "not_expected": ["ai-stack-audit", "maintain-skill-library"]
     },
     {
-      "prompt": "/repo-upgrade fix all bugs, security issues, and dead code across this repo and open a draft PR.",
-      "expected": "repo-upgrade",
-      "not_expected": ["app-upgrade", "website-upgrade"]
+      "prompt": "/deploy-cloudflare publish this Workers site to production and verify the live URL.",
+      "expected": "deploy-cloudflare",
+      "not_expected": ["ship", "website-upgrade"]
+    },
+    {
+      "prompt": "Format this executive brief into a clean Long Read PDF and Google Doc.",
+      "expected": "doc-style",
+      "not_expected": ["human-writing", "neon-writer"]
+    },
+    {
+      "prompt": "Gitleaks is blocking my commit because of a local .dev.vars file.",
+      "expected": "gitleaks-preflight",
+      "not_expected": ["deploy-cloudflare", "repo-upgrade"]
+    },
+    {
+      "prompt": "De-AI this personal email draft so it sounds like Cohen without changing the facts.",
+      "expected": "human-writing",
+      "not_expected": ["neon-writer", "doc-style"]
     },
     {
       "prompt": "Run five first-time visitors in a browser against our preview URL before launch.",
@@ -28,49 +53,94 @@
       "not_expected": ["preship-four-personas", "website-upgrade"]
     },
     {
-      "prompt": "Review our new pricing page copy and launch email as a customer, competitor, and skeptic.",
-      "expected": "preship-four-personas",
-      "not_expected": ["launch-qa-five-personas"]
-    },
-    {
-      "prompt": "Check that Stripe, RevenueCat, PostHog, and App Store Connect agree on our Pro annual price.",
-      "expected": "stack-check",
-      "not_expected": ["app-upgrade"]
-    },
-    {
-      "prompt": "Rewrite this messy prompt into something clean and paste-ready for Claude Code.",
-      "expected": "prompt-rewrite",
-      "not_expected": ["new-build-recipe"]
-    },
-    {
-      "prompt": "Find real iOS paywall and onboarding screen references before we design our new flow.",
-      "expected": "mobbin-design",
-      "not_expected": ["new-build-recipe"]
-    },
-    {
-      "prompt": "Gitleaks is blocking my commit because of a local .dev.vars file.",
-      "expected": "gitleaks-preflight",
-      "not_expected": ["deploy-cloudflare"]
-    },
-    {
-      "prompt": "Should I use Exa, Parallel, or Firecrawl to build a sourced research brief?",
-      "expected": "web-research-routing",
-      "not_expected": ["mobbin-design"]
-    },
-    {
-      "prompt": "Repair my Codex PreToolUse hook in ~/.codex/hooks.json.",
-      "expected": "create-hook",
-      "not_expected": ["ai-stack-audit"]
-    },
-    {
       "prompt": "Log a papercut: ship-tests took over 50 seconds on git fixture setup.",
       "expected": "log-papercut",
-      "not_expected": ["ship"]
+      "not_expected": ["ship", "ai-stack-audit"]
+    },
+    {
+      "prompt": "Audit my macOS menu bar app for TCC permissions, Sparkle updates, and Swift concurrency bugs.",
+      "expected": "mac-app-upgrade",
+      "not_expected": ["app-upgrade", "repo-upgrade"]
+    },
+    {
+      "prompt": "/mac-cleanup reclaim disk space, prune stale worktrees, and clean Desktop and Downloads.",
+      "expected": "mac-cleanup",
+      "not_expected": ["ai-stack-audit", "sim-pool"]
     },
     {
       "prompt": "Audit my installed skills, overlays, and client symlinks.",
       "expected": "maintain-skill-library",
-      "not_expected": ["ai-stack-audit"]
+      "not_expected": ["ai-stack-audit", "create-hook"]
+    },
+    {
+      "prompt": "Find real iOS paywall and onboarding screen references before we design our new flow.",
+      "expected": "mobbin-design",
+      "not_expected": ["new-build-recipe", "web-research-routing"]
+    },
+    {
+      "prompt": "Draft net-new App Store subtitle, description, and paywall copy for our launch.",
+      "expected": "neon-writer",
+      "not_expected": ["human-writing", "doc-style"]
+    },
+    {
+      "prompt": "Start a brand new SaaS product repo from scratch with design refs and CI guardrails.",
+      "expected": "new-build-recipe",
+      "not_expected": ["repo-upgrade", "mobbin-design"]
+    },
+    {
+      "prompt": "Review our new pricing page copy and launch email as a customer, competitor, and skeptic.",
+      "expected": "preship-four-personas",
+      "not_expected": ["launch-qa-five-personas", "human-writing"]
+    },
+    {
+      "prompt": "Rewrite this messy prompt into something clean and paste-ready for Claude Code.",
+      "expected": "prompt-rewrite",
+      "not_expected": ["new-build-recipe", "human-writing"]
+    },
+    {
+      "prompt": "/repo-upgrade fix all bugs, security issues, and dead code across this repo and open a draft PR.",
+      "expected": "repo-upgrade",
+      "not_expected": ["app-upgrade", "website-upgrade"]
+    },
+    {
+      "prompt": "Review open PR #42 on GitHub and give me a plain-English merge recommendation.",
+      "expected": "review",
+      "not_expected": ["repo-upgrade", "ship"]
+    },
+    {
+      "prompt": "/ship commit, verify, open a PR, and land this finished branch.",
+      "expected": "ship",
+      "not_expected": ["deploy-cloudflare", "review"]
+    },
+    {
+      "prompt": "Book a pooled iOS simulator to run xcodebuild tests without booting a third simulator.",
+      "expected": "sim-pool",
+      "not_expected": ["slim-sim", "app-upgrade"]
+    },
+    {
+      "prompt": "Create a new SimSlim iOS simulator and run the Xcode MCP tap-screenshot loop.",
+      "expected": "slim-sim",
+      "not_expected": ["sim-pool", "app-upgrade"]
+    },
+    {
+      "prompt": "Check that Stripe, RevenueCat, PostHog, and App Store Connect agree on our Pro annual price.",
+      "expected": "stack-check",
+      "not_expected": ["app-upgrade", "website-upgrade"]
+    },
+    {
+      "prompt": "/tv-debloat inspect my Android TV over ADB and remove ad bloatware with an undo snapshot.",
+      "expected": "tv-debloat",
+      "not_expected": ["mac-cleanup", "agent-browsing"]
+    },
+    {
+      "prompt": "Should I use Exa, Parallel, or Firecrawl to build a sourced research brief?",
+      "expected": "web-research-routing",
+      "not_expected": ["mobbin-design", "agent-browsing"]
+    },
+    {
+      "prompt": "Audit my Cloudflare Workers landing page for SEO, accessibility, headers, and conversion leaks.",
+      "expected": "website-upgrade",
+      "not_expected": ["deploy-cloudflare", "launch-qa-five-personas"]
     }
   ]
 }

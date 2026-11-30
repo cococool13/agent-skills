@@ -15,8 +15,14 @@ from test_ship import GitFixture, CLEAN
 
 class RepositoryReleaseTests(GitFixture):
     def profile(self, code='pass', extra=''):
+        if code == 'pass':
+            argv = ['true']
+        elif code == 'raise SystemExit(1)':
+            argv = ['false']
+        else:
+            argv = [sys.executable, '-c', code]
         (self.repo / 'ship.toml').write_text(
-            'version = 1\n[[checks]]\nargv = ' + json.dumps([sys.executable, '-c', code])
+            'version = 1\n[[checks]]\nargv = ' + json.dumps(argv)
             + '\n[deploy]\nmode = "none"\n' + extra)
 
     def release(self, **kwargs):
@@ -241,7 +247,7 @@ class RepositoryReleaseTests(GitFixture):
                 state.update(created=True, candidate=self.git('rev-parse', 'HEAD'), branch=argv[argv.index('--head')+1])
             elif argv[2] == 'merge':
                 clone = self.root / 'pr-merge'
-                subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True)
+                subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True, capture_output=True)
                 for args in (['config', 'user.name', 'PR Fixture'], ['config', 'user.email', 'pr@example.invalid'],
                              ['merge', '--no-ff', '--no-edit', 'origin/'+state['branch']], ['push', 'origin', 'main']):
                     subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
@@ -254,6 +260,12 @@ class RepositoryReleaseTests(GitFixture):
         self.assertNotEqual(result['sha'], state['candidate'])
         self.assertEqual(result['journal']['validated_sha'], state['merge_sha'])
         self.assertEqual(len(calls), 2)
+        create_call, merge_call = calls
+        body = create_call[create_call.index('--body') + 1]
+        for marker in ('Rollback:', 'Observability:', 'Risk:'):
+            self.assertIn(marker, body)
+        self.assertIn('--squash', merge_call)
+        self.assertNotIn('--merge', merge_call)
         self.assertEqual(self.remote_head(remote), result['sha'])
 
 

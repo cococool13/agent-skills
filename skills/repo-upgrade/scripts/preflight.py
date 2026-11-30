@@ -23,7 +23,6 @@ HOME = Path.home()
 CACHE = HOME / ".cache/repo-upgrade"
 PONYTAIL = ("DietrichGebert/ponytail", "09c434ab73ca43761c5d8b0c5d341926c2fba710")
 CLOUDFLARE = ("cloudflare/security-audit-skill", "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8")
-TOB = ("trailofbits/skills", "196a9073ab10d35bacf111f945e02c00b2c6883a")
 # name -> (repo, pinned sha, folder inside repo); core companions can be fetched.
 CORE = {
     "ponytail": (*PONYTAIL, "skills/ponytail"),
@@ -35,7 +34,7 @@ CORE = {
 OPTIONAL = ["fp-check", "supply-chain-risk-auditor", "agentic-actions-auditor", "variant-analysis",
             "semgrep-rule-creator", "mutation-testing", "post-patch-validation", "differential-review",
             "improve-codebase-architecture", "deslop"]
-FLAT_ROOTS = [".agents/skills", ".claude/skills", ".codex/skills", ".cursor/skills", ".grok/skills", ".gemini/skills"]
+FLAT_ROOTS = [".agents/skills", ".claude/skills", ".codex/skills", ".cursor/skills", ".grok/skills", ".gemini/skills", ".gemini/config/skills"]
 DEEP_ROOTS = [HOME / ".claude/plugins", HOME / ".grok/installed-plugins", Path("/mnt/skills"), CACHE]
 TOOLCHAINS = ["git", "node", "npm", "pnpm", "yarn", "bun", "deno", "python3", "uv", "go", "cargo",
               "swift", "xcodebuild", "ruby", "java", "dotnet"]
@@ -51,7 +50,10 @@ CONTEXT = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".cursor/rules", ".githu
 
 
 def git(repo: Path, *args: str) -> str:
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120)
+    try:
+        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=120)
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
@@ -87,7 +89,8 @@ def fetch(name: str) -> str | None:
     repo, sha, sub = CORE[name]
     dest = CACHE / f"{repo.replace('/', '__')}@{sha[:12]}"
     if not dest.is_dir():
-        tmp = Path(tempfile.mkdtemp(dir=CACHE.parent if CACHE.parent.is_dir() else None))
+        CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = Path(tempfile.mkdtemp(dir=CACHE))
         cmds = [["git", "init", "-q", str(tmp)],
                 ["git", "-C", str(tmp), "fetch", "-q", "--depth", "1", f"https://github.com/{repo}", sha],
                 ["git", "-C", str(tmp), "checkout", "-q", "FETCH_HEAD"]]
@@ -95,7 +98,6 @@ def fetch(name: str) -> str | None:
             if subprocess.run(c, capture_output=True, timeout=300).returncode:
                 shutil.rmtree(tmp, ignore_errors=True)
                 return None
-        CACHE.mkdir(parents=True, exist_ok=True)
         tmp.rename(dest)
     skill = dest / sub / "SKILL.md"
     return str(skill) if skill.is_file() else None
@@ -119,12 +121,15 @@ def gate_commands(repo: Path) -> list[str]:
         cmds += ["cargo clippy --all-targets", "cargo test"]
     if (repo / "Package.swift").is_file():
         cmds.append("swift test")
-    for mk in ("Makefile", "justfile"):
-        f = repo / mk
+    mk = repo / "Makefile"
+    if mk.is_file():
+        cmds += [f"make {t}" for t in re.findall(r"^(test|lint|check|verify|gate|ci)\s*:", mk.read_text(errors="ignore"), re.M)]
+    for jf in ("justfile", "Justfile", ".justfile"):
+        f = repo / jf
         if f.is_file():
-            tool = "make" if mk == "Makefile" else "just"
-            cmds += [f"{tool} {t}" for t in re.findall(r"^(test|lint|check|verify|gate|ci)\s*:", f.read_text(errors="ignore"), re.M)]
-    return cmds
+            cmds += [f"just {t}" for t in re.findall(r"^(test|lint|check|verify|gate|ci)(?:\s+[^:=]*)?\s*:", f.read_text(errors="ignore"), re.M)]
+            break
+    return list(dict.fromkeys(cmds))
 
 
 def facts(repo: Path, do_fetch: bool) -> dict:
@@ -258,6 +263,9 @@ def selftest() -> int:
         f = facts(repo, False)
         assert "js/ts" in f["stacks"], f["stacks"]
         assert f["gate"] == ["npm run test", "npm run lint"], f["gate"]
+        (repo / "Justfile").write_text("check *args:\n\techo ok\n")
+        assert "just check" in gate_commands(repo), gate_commands(repo)
+        assert ".gemini/config/skills" in FLAT_ROOTS
         assert f["tracked_ignored"] == ["dist/out.js"], f["tracked_ignored"]
         assert f["companions"]["ponytail-audit"].endswith("ponytail-audit/SKILL.md")
         evil = repo / ".claude/skills/ponytail-review"

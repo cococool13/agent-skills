@@ -9,6 +9,8 @@ Never installs anything, never passes a fix/write flag, and runs offline unless
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 import shutil
 import subprocess
@@ -61,13 +63,40 @@ def detect_stacks(repo: Path) -> set[str]:
     return stacks
 
 
-def scan(repo: Path, run: Path, timeout: int, online: bool = False) -> Path:
+def load_stacks(repo: Path, run: Path) -> set[str]:
+    facts_file = run / "facts.json"
+    if facts_file.is_file():
+        try:
+            data = json.loads(facts_file.read_text())
+            stacks = data.get("stacks")
+            if isinstance(stacks, list):
+                return set(stacks)
+        except (OSError, ValueError):
+            pass
+    return detect_stacks(repo)
+
+
+def _run_tool(idx: int, name: str, exe: str, cmd: list[str], repo: Path, out: Path, timeout: float, env: dict) -> tuple[int, str]:
+    try:
+        r = subprocess.run([exe, *cmd[1:]], cwd=repo, capture_output=True, text=True,
+                           errors="replace", timeout=timeout, env=env)
+        text, status = r.stdout + ("\n--- stderr ---\n" + r.stderr if r.stderr.strip() else ""), f"exit {r.returncode}"
+    except subprocess.TimeoutExpired:
+        text, status = "", f"timeout after {timeout:g}s"
+    except OSError as e:
+        text, status = "", f"could not start: {e}"
+    (out / f"{name}.txt").write_text(f"$ {' '.join(cmd)}\n{status}\n\n{text}")
+    lines = len([l for l in text.splitlines() if l.strip()])
+    return idx, f"| {name} | {status} | {lines} | scans/{name}.txt |"
+
+
+def scan(repo: Path, run: Path, timeout: float, online: bool = False) -> Path:
     out = run / "scans"
     out.mkdir(parents=True, exist_ok=True)
-    stacks = detect_stacks(repo)
-    ran, missing, skipped = [], [], []
+    stacks = load_stacks(repo, run)
+    ran_items, missing, skipped, jobs = [], [], [], []
     env = {**os.environ, "NO_COLOR": "1", "CI": "1", **({} if online else OFFLINE)}
-    for name, applies, cmd, hint, needs in TOOLS:
+    for idx, (name, applies, cmd, hint, needs) in enumerate(TOOLS):
         if applies and not applies & stacks:
             continue
         if needs == "online" and not online:
@@ -80,17 +109,13 @@ def scan(repo: Path, run: Path, timeout: int, online: bool = False) -> Path:
         if not exe:
             missing.append(f"{name}: `{hint}`")
             continue
-        try:
-            r = subprocess.run([exe, *cmd[1:]], cwd=repo, capture_output=True, text=True,
-                               errors="replace", timeout=timeout, env=env)
-            text, status = r.stdout + ("\n--- stderr ---\n" + r.stderr if r.stderr.strip() else ""), f"exit {r.returncode}"
-        except subprocess.TimeoutExpired:
-            text, status = "", f"timeout after {timeout}s"
-        except OSError as e:
-            text, status = "", f"could not start: {e}"
-        (out / f"{name}.txt").write_text(f"$ {' '.join(cmd)}\n{status}\n\n{text}")
-        lines = len([l for l in text.splitlines() if l.strip()])
-        ran.append(f"| {name} | {status} | {lines} | scans/{name}.txt |")
+        jobs.append((idx, name, exe, cmd))
+    if jobs:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [pool.submit(_run_tool, idx, name, exe, cmd, repo, out, timeout, env)
+                       for idx, name, exe, cmd in jobs]
+            ran_items = [f.result() for f in futures]
+    ran = [row for _, row in sorted(ran_items)]
     summary = ["# Scan summary", "", f"Stacks: {', '.join(sorted(stacks)) or 'unknown'}",
                "Hits are leads. Verify each against source before it becomes a finding.", "",
                "| Tool | Result | Output lines | File |", "| --- | --- | --- | --- |", *(ran or ["| none | | | |"]), "",
@@ -117,18 +142,22 @@ def selftest() -> int:
         planted.chmod(0o755)
         slow = repo / "node_modules/.bin/knip"
         slow.parent.mkdir(parents=True, exist_ok=True)
-        slow.write_text("#!/bin/sh\nsleep 5\n")
+        slow.write_text("#!/bin/sh\nsleep 2\n")
         slow.chmod(0o755)
         os.environ["PATH"] = f"{bindir}:/usr/bin:/bin"
-        summary = scan(repo, run, timeout=1).read_text()
+        summary = scan(repo, run, timeout=0.2).read_text()
         assert "| actionlint | exit 0 | 1 |" in summary, summary
-        assert "| knip | timeout after 1s |" in summary, summary
+        assert "| knip | timeout after 0.2s |" in summary, summary
         assert "vulture" not in summary  # python tools skipped for a JS repo
         assert "zizmor: `brew install zizmor`" in summary, summary
         assert "| scc | exit 0 |" in summary, summary  # non-UTF-8 output did not crash the scan
         assert not (repo / "pwned").exists(), "ran a scanner from the target repo"
         assert "osv-scanner (network" in summary, summary
         assert not any(repo.rglob("*.txt")), "wrote inside target"
+        run2 = t / "run2"
+        run2.mkdir()
+        (run2 / "facts.json").write_text(json.dumps({"stacks": ["python"]}))
+        assert load_stacks(repo, run2) == {"python"}
     print("scan selftest: ok")
     return 0
 
@@ -137,7 +166,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repo", nargs="?")
     ap.add_argument("run", nargs="?")
-    ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument("--timeout", type=float, default=300.0)
     ap.add_argument("--online", action="store_true", help="also run osv-scanner and govulncheck (network)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)

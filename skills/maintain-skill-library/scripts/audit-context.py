@@ -186,8 +186,8 @@ def audit(root: Path, overlays: Path) -> dict:
     for overlay in sorted(overlays.glob('*.txt')) if overlays.is_dir() else []:
         description = overlay.read_text().strip()
         name = overlay.stem
-        if not description or '\n' in description or len(description) > 240:
-            errors.append(f'{name}: overlay must be one nonempty line of at most 240 characters')
+        if not description or '\n' in description or len(description) > 220:
+            errors.append(f'{name}: overlay must be one nonempty line of at most 220 characters')
         target = root / name / 'SKILL.md'
         if '__' in name:
             parent, child = name.split('__', 1)

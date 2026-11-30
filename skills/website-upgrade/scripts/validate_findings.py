@@ -2,8 +2,9 @@
 """Check a run's findings.json against references/evidence.schema.json rules.
 
 Stdlib only (no jsonschema dependency). Also enforces the contract rules the
-schema cannot express: confirmed findings name a control and a resource,
-confirmed-repro has a command, confirmed-static has a path, ids are unique.
+schema cannot express: confirmed findings name a control, resource, and guard,
+confirmed-repro has a command, confirmed-static has a path, ids are unique,
+and required string fields are not whitespace-only.
 Exit 0 = PASS, 1 = FAIL.
 """
 
@@ -16,23 +17,16 @@ from pathlib import Path
 SCHEMA = Path(__file__).resolve().parent.parent / "references" / "evidence.schema.json"
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print("usage: validate_findings.py <run>/findings.json", file=sys.stderr)
-        return 2
-    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+def _non_empty(val: object) -> bool:
+    return isinstance(val, str) and bool(val.strip())
+
+
+def validate_document(doc: object, schema: dict) -> list[str]:
     fdef = schema["$defs"]["finding"]
     props = fdef["properties"]
-    try:
-        doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"FAIL\n- cannot read: {exc}")
-        return 1
-
     errors: list[str] = []
     if not isinstance(doc, dict):
-        print("FAIL\n- top level must be an object")
-        return 1
+        return ["top level must be an object"]
     extra = set(doc) - set(schema["properties"])
     if extra:
         errors.append(f"unknown top-level keys {sorted(extra)}")
@@ -65,28 +59,42 @@ def main() -> int:
                 errors.append(f"{tag} {key} has wrong type")
             elif "enum" in spec and val not in spec["enum"]:
                 errors.append(f"{tag} {key}={val!r} not in {spec['enum']}")
-            elif spec.get("minLength") and isinstance(val, str) and len(val) < spec["minLength"]:
+            elif spec.get("minLength") and isinstance(val, str) and len(val.strip()) < spec["minLength"]:
                 errors.append(f"{tag} {key} is empty")
         fid = f.get("id")
         if fid in seen:
             errors.append(f"{tag} duplicate id")
         seen.add(fid)
         ev = f.get("evidenceType", "")
-        if ev.startswith("confirmed-"):
-            for key in ("control", "resource"):
-                if not f.get(key):
+        if isinstance(ev, str) and ev.startswith("confirmed-"):
+            for key in ("control", "resource", "guard"):
+                if not _non_empty(f.get(key)):
                     errors.append(f"{tag} {ev} needs {key}")
-        if ev == "confirmed-repro" and not f.get("command"):
+        if ev == "confirmed-repro" and not _non_empty(f.get("command")):
             errors.append(f"{tag} confirmed-repro needs command")
-        if ev == "confirmed-static" and not f.get("path"):
+        if ev == "confirmed-static" and not _non_empty(f.get("path")):
             errors.append(f"{tag} confirmed-static needs path (entry -> input -> check -> resource -> impact)")
+    return errors
 
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: validate_findings.py <run>/findings.json", file=sys.stderr)
+        return 2
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    try:
+        doc = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"FAIL\n- cannot read: {exc}")
+        return 1
+
+    errors = validate_document(doc, schema)
     if errors:
         print("FAIL")
         for e in errors:
             print(f"- {e}")
         return 1
-    print(f"PASS findings={len(findings)}")
+    print(f"PASS findings={len(doc['findings'])}")
     return 0
 
 

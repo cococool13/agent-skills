@@ -1,14 +1,18 @@
 ---
 name: create-hook
-description: "Use when creating, editing, or repairing lifecycle hooks (PreToolUse, PostToolUse, Stop) for Codex, Cursor, Claude Code, or Grok."
+description: "Create, edit, or repair lifecycle hooks for Codex, Cursor, Claude Code, or Grok. Do not use for git hooks (lefthook), React hooks, or full stack audits (ai-stack-audit)."
 ---
 
 # Create or repair hooks
 
-Identify the target client, event, scope, and intended behavior from the request.
-Inspect its existing hook configuration before editing. Ask only when missing
-information changes the behavior. Hook formats differ between clients; changing
-the product name in another client's instructions does not convert the format.
+Identify the target client, event, scope, and intended behavior from the request. Inspect existing hook configuration before editing. Hook formats differ between clients; renaming a client in another client's config does not convert the format.
+
+## Canonical shared guard source & deployment
+
+On Cohen's machine, the canonical source for shared guard hooks lives in `~/Projects/Agent Skills/skills/maintain-skill-library/scripts/hooks/` (including the Rust multi-call crate `scripts/hooks/agent-hooks/` plus Python reference scripts).
+
+- **Installed runtime copies**: `~/.agents/hooks/` (`agent-hooks`, hard-linked as `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `session-budget.py`, `stop-check.py`), mode `500` and immutable (`chflags uchg`). Never hand-edit files in `~/.agents/hooks/`.
+- **Deployment**: Edit in the canonical repo, then run `~/Projects/Agent Skills/skills/maintain-skill-library/scripts/sync-hooks.sh`. It builds `cargo build --release`, stages hard-links, runs `test_guard.py`, `test_shared_hooks.py`, and `--selftest`, lifts `chflags nouchg`, installs to `~/.agents/hooks/`, restores `chflags uchg`, and re-verifies installed copies.
 
 ## Locations and formats
 
@@ -19,18 +23,9 @@ the product name in another client's instructions does not convert the format.
 | Claude Code | `~/.claude/settings.json` under `hooks` | `.claude/settings.json` under `hooks` |
 | Grok | `~/.grok/hooks/*.json` | `.grok/hooks/*.json` |
 
-On Cohen's machine the shared guards are `~/.agents/hooks/deny-env-read.py` and
-`guard-shell.py`. `~/.cursor/hooks/` links to them. Grok does not import Cursor
-or Claude hooks (`[compat.cursor] hooks` and `[compat.claude] hooks` are false).
-Cursor's reply format does not block in Grok, so do not turn those switches on.
-Grok runs `~/.grok/hooks/safety.json` against the same scripts. Each other
-client keeps its own configuration adapter.
-
 ### Codex
 
-Read the current [official hook documentation](https://learn.chatgpt.com/docs/hooks)
-before changing version-sensitive behavior. Codex uses PascalCase event names,
-matcher groups, and nested handlers:
+Read the [official Codex hook docs](https://learn.chatgpt.com/docs/hooks) before changing version-sensitive behavior. Codex uses PascalCase event names, matcher groups, and nested handlers:
 
 ```json
 {
@@ -43,9 +38,7 @@ matcher groups, and nested handlers:
 }
 ```
 
-`exec_command` matches `Bash`. Shell arguments arrive under
-`tool_input.command`; other local and MCP tools use their own arguments.
-Return only supported fields:
+`exec_command` matches `Bash`. Shell arguments arrive under `tool_input.command`. Return only supported fields:
 
 ```json
 {
@@ -57,21 +50,11 @@ Return only supported fields:
 }
 ```
 
-Codex currently rejects `permissionDecision: "ask"` and legacy top-level
-`decision: "allow"` or `"deny"`. An unsupported output can fail open. A hook
-that needs to stop for approval should return a supported denial with an
-actionable reason; do not claim it can open an approval dialog.
+Codex rejects `permissionDecision: "ask"` and legacy top-level `decision: "allow"` / `"deny"` (unsupported output can fail open). A hook that must stop for approval should return `deny` with an actionable reason. Review changes with `/hooks` in the CLI or desktop hook settings.
 
-Hooks are enabled by default. Review new or changed definitions using `/hooks`
-in the CLI or the desktop hook settings. Verify trust rather than bypassing it.
-Plugin hooks must use this same format; Claude UI-module files containing
-`modules` are not Codex lifecycle hooks. Put a Codex compatibility manifest in
-the user-owned plugin source when the plugin needs a different hook entrypoint.
+### Cursor
 
-### Cursor and Grok's Cursor compatibility
-
-Read [Cursor's hook documentation](https://cursor.com/docs/hooks). Cursor uses
-schema version 1 and camelCase events:
+Read [Cursor's hook docs](https://cursor.com/docs/hooks). Cursor uses schema version `1` and camelCase events (`~/.cursor/hooks/` links to `~/.agents/hooks/`):
 
 ```json
 {
@@ -82,33 +65,24 @@ schema version 1 and camelCase events:
 }
 ```
 
-User-hook commands run relative to `~/.cursor/`; project-hook commands run
-relative to the project root. Shell input has a top-level `command`. A gating
-hook returns `permission: "allow"`, `"deny"`, or `"ask"`, with optional
-`user_message` and `agent_message`. Matchers use JavaScript regular expressions.
-Use `failClosed` only where the required failure policy calls for it.
+User-hook commands run relative to `~/.cursor/`; project-hook commands run relative to the project root. Shell input has a top-level `command`. A gating hook returns `{"permission": "allow"|"deny"|"ask", "user_message": "...", "agent_message": "..."}`. Matchers use JavaScript regular expressions. Set `failClosed` only where the policy requires it.
+
+### Grok
+
+Grok does **not** import Cursor or Claude hooks (`[compat.cursor] hooks` and `[compat.claude] hooks` remain `false` because Cursor's reply format does not block in Grok). Instead, Grok runs `~/.grok/hooks/safety.json` against the shared scripts in `~/.agents/hooks/`, using PascalCase `PreToolUse` with Grok tool names (`run_terminal_command`, `read_file`, `grep`, `write`, `search_replace`) and Claude-compatible `hookSpecificOutput` responses.
 
 ### Claude Code
 
-Read [Claude Code's hook reference](https://code.claude.com/docs/en/hooks).
-Preserve existing settings outside `hooks`. Claude uses PascalCase event names
-and nested matcher groups similar to Codex, but supports
-`hookSpecificOutput.permissionDecision: "ask"`. Use the target client's
-documented output contract rather than relying on that similarity.
+Read [Claude Code's hook reference](https://code.claude.com/docs/en/hooks). Preserve existing settings outside `hooks`. Claude uses PascalCase event names and nested matcher groups like Codex, and supports `hookSpecificOutput.permissionDecision: "ask"`.
 
 ## Verify the repair
 
-1. Check parsing, executable permissions, interpreter availability, paths,
-   event names, matchers, and trust status.
-2. Exercise the actual scripts with synthetic input for an allowed action,
-   a denied action, and a relevant edge case. Do not read real secrets or run
-   destructive operations to test protection.
-3. Trigger a harmless real event in the target client and confirm the hook
-   fired. Running the script directly does not establish runtime loading.
-4. Check the client's hook result for parse errors and unsupported fields.
-5. For a shared script, verify each client's response contract independently.
-6. Report changed files, checks, and any runtime or login step left unverified.
+1. Validate config syntax, matcher regexes, and Codex output restrictions:
+   `python3 scripts/validate_hook_config.py --client <codex|cursor|claude|grok> <config.json>`
+   (or `--check-output <output.json> --client codex` to catch illegal `permissionDecision: "ask"` / legacy top-level `decision`).
+2. Check executable permissions, interpreter availability, paths, event names, and trust status.
+3. Exercise scripts with synthetic stdin for allow, deny, and edge cases. Never read real secrets or run destructive commands to test protection.
+4. For shared hooks, run `test_guard.py` and `test_shared_hooks.py` via `sync-hooks.sh` and confirm each client's response contract independently.
+5. Trigger a harmless real event in a fresh session of the target client to confirm runtime loading, and report any unverified runtime step.
 
-Keep repairs in user-owned source. Preserve unrelated hooks and settings, and
-leave provider-managed bundles intact. Use fresh sessions when the target
-client loads hook definitions only at session start.
+Keep repairs in user-owned source. Preserve unrelated hooks and settings, and leave provider-managed bundles intact.
