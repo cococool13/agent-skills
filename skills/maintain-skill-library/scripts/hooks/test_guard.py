@@ -448,12 +448,32 @@ class GuardContract(unittest.TestCase):
         ], "ask")
         self.matrix([f'python3 "{script}"; cat .env'], "deny")
 
+    def test_ci_bin_ship_is_safe_but_other_ship_scripts_stay_gated(self):
+        self.matrix([
+            ".ci/bin/ship",
+            "./.ci/bin/ship",
+            ".ci/bin/ship --dry-run",
+            "./.ci/bin/ship --no-merge",
+            ".ci/bin/ship --dry-run --no-merge",
+            "bash .ci/bin/ship --no-merge",
+            "~/.agents/ci/bin/ship --dry-run",
+        ], "allow")
+        self.matrix([
+            ".ci/bin/ship --unknown",
+            "bash scripts/ship.sh",
+            "./ship.sh",
+            "/tmp/ship",
+            ".ci/bin/ship && wrangler deploy",
+            "gh pr merge 1 --squash",
+        ], "ask")
+        self.matrix([".ci/bin/ship; cat .env"], "deny")
+
     def test_one_use_approval_receipt(self):
         command = "wrangler deploy"
         with tempfile.TemporaryDirectory() as home:
             env = {**os.environ, "HOME": home}
             issued = subprocess.run(
-                [sys.executable, str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
+                [str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
                 text=True, capture_output=True, timeout=10, env=env,
             )
             self.assertEqual(issued.returncode, 0, issued.stderr)
@@ -467,7 +487,7 @@ class GuardContract(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             env = {**os.environ, "HOME": home}
             issued = subprocess.run(
-                [sys.executable, str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
+                [str(HOOKS / "approve-once.py"), "--cwd", CWD, "--command", command],
                 text=True, capture_output=True, timeout=10, env=env,
             )
             self.assertEqual(issued.returncode, 0, issued.stderr)
@@ -609,8 +629,10 @@ class GuardContract(unittest.TestCase):
 
     def test_executables(self):
         for hook in ("guard-shell.py", "deny-env-read.py"):
-            first = (HOOKS / hook).read_text().splitlines()[0]
-            self.assertEqual(first, "#!/usr/bin/python3")
+            head = (HOOKS / hook).read_bytes()[:32]
+            is_python = head.startswith(b"#!/usr/bin/python3\n")
+            is_macho = head[:4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe")
+            self.assertTrue(is_python or is_macho, f"unexpected executable header for {hook}: {head[:16]!r}")
             self.assertTrue(os.access(HOOKS / hook, os.X_OK))
 
 

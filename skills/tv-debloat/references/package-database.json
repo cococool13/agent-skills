@@ -1,0 +1,304 @@
+{
+  "schema_version": 1,
+  "sources": [
+    "tv.cobanov.dev / cobanov/tv (@IntCyberDigest post 2095152431747178878)",
+    "github.com/Gathin23/cleanyourtv (@gathint post 2111379569030939102)",
+    "@0900mihir post 2111746030228455883",
+    "Community Android TV / Google TV / Fire TV safe debloat lists"
+  ],
+  "untouchable_packages": {
+    "android": "Core Android OS framework",
+    "com.android.systemui": "System UI (status, overlays, volume, power dialogs)",
+    "com.android.tv.settings": "Android TV Settings app",
+    "com.android.settings": "Android Settings app",
+    "com.android.bluetooth": "Bluetooth stack (remote control and audio)",
+    "com.android.wifi.resources": "Wi-Fi system resources",
+    "com.android.networkstack": "Core network stack",
+    "com.android.location.fused": "Fused location provider (disabling causes bootloops on Android TV)",
+    "com.android.vending": "Google Play Store (needed for app updates and licensing)",
+    "com.google.android.gms": "Google Play Services (auth, DRM, casting, updates)",
+    "com.google.android.gsf": "Google Services Framework",
+    "com.google.android.tv.remote.service": "Android TV Remote Service",
+    "com.google.android.inputmethod.latin": "Gboard on-screen keyboard",
+    "com.android.providers.media": "Media storage provider",
+    "com.android.providers.media.module": "Media provider module",
+    "com.android.providers.settings": "System settings storage",
+    "com.android.providers.tv": "TV input / channel provider",
+    "com.android.packageinstaller": "Package installer",
+    "com.google.android.packageinstaller": "Google Package installer",
+    "com.android.permissioncontroller": "Permission controller",
+    "com.google.android.permissioncontroller": "Google Permission controller",
+    "com.tcl.suspension": "TCL TRAP: Inputs/Source quick panel on the remote (disabling breaks HDMI switching)",
+    "com.tcl.ttvs": "TCL TRAP: System updates (Network/USB) — looks like TTS, disabling breaks updates",
+    "com.tcl.tv": "TCL HDMI and antenna live TV service",
+    "com.tcl.tvinput": "TCL HDMI/tuner input service",
+    "com.tcl.providers.config": "TCL TRAP: Disabling drops Wi-Fi",
+    "com.tcl.initsetup": "TCL TRAP: Disabling drops Wi-Fi",
+    "com.tcl.tcl_bt_rcu_service": "TCL Bluetooth remote control service",
+    "com.tcl.autopair": "TCL remote auto-pairing service",
+    "com.mediatek.wwtv.tvcenter": "MediaTek TV HDMI/tuner input handler",
+    "com.mediatek.tvinput": "MediaTek TV input framework",
+    "com.amlogic.tvinput": "Amlogic TV input framework",
+    "com.xiaomi.mitv.tvplayer": "Xiaomi Live TV / HDMI input player",
+    "com.xiaomi.mitv.input": "Xiaomi HDMI input switcher",
+    "com.xiaomi.mitv.settings": "Xiaomi TV settings bridge",
+    "com.sony.dtv.tvx": "Sony Bravia TV input and tuner app",
+    "com.sony.dtv.braviasyncservice": "Sony Bravia Sync (HDMI-CEC)",
+    "com.amazon.firebat": "Fire TV TRAP: Core video/playback component on several Fire OS builds",
+    "com.amazon.tv.settings.v2": "Fire TV Settings app",
+    "com.amazon.device.settings": "Fire TV Device Settings",
+    "com.amazon.avod": "Fire TV video playback framework (do not disable if Prime Video is used)"
+  },
+  "untouchable_patterns": [
+    "^android$",
+    "\\.inputmethod\\.",
+    "\\.ime(\\.|$)",
+    "widevine",
+    "drm",
+    "hdcp",
+    "\\.cec(\\.|$)",
+    "hdmicec",
+    "bluetooth",
+    "\\.wifi(\\.|$)",
+    "\\.tvinput(\\.|$)",
+    "\\.rcu(\\.|$)",
+    "remote\\.service",
+    "\\.audio(\\.|$)",
+    "\\.display(\\.|$)",
+    "\\.security(\\.|$)",
+    "\\.keychain(\\.|$)",
+    "factory",
+    "engmode"
+  ],
+  "buckets": {
+    "1_telemetry_acr": {
+      "label": "Telemetry, ACR & analytics",
+      "default_action": "disable",
+      "packages": {
+        "tv.anoki.acr.anokiacroptin": "Anoki Automatic Content Recognition (ACR) viewing tracker",
+        "com.sambatv.acr": "Samba TV ACR viewing data tracker",
+        "tv.samba.services": "Samba TV background tracking service",
+        "com.alphonso.client": "Alphonso ACR audio/video fingerprinting tracker",
+        "com.google.android.feedback": "Google crash and usage feedback reporter",
+        "com.google.android.partnersetup": "Google partner telemetry and promo setup",
+        "com.google.android.onetimeinitializer": "One-time promo/partner app initializer",
+        "com.xiaomi.mitv.analytics": "Xiaomi TV usage analytics",
+        "com.xiaomi.xmsf": "Xiaomi push and telemetry framework",
+        "com.miui.analytics": "MIUI/Xiaomi background analytics daemon",
+        "com.xiaomi.joyose": "Xiaomi cloud telemetry and junk service",
+        "com.tcl.bi": "TCL Business Intelligence telemetry collector",
+        "com.tcl.analytics": "TCL analytics reporter",
+        "com.tcl.usercenter": "TCL user center telemetry (note: some TCL Android 9 firmware re-enables on boot)",
+        "com.sony.dtv.demomode": "Sony store demo mode and analytics",
+        "com.sony.dtv.scrums": "Sony usage and diagnostic reporting",
+        "com.hisense.vidaa.analytics": "Hisense analytics service",
+        "com.amazon.device.logmanager": "Amazon Fire TV diagnostic log uploader",
+        "com.amazon.device.metrics": "Amazon Fire TV usage metrics collector",
+        "com.amazon.dcp": "Amazon Device Client Platform telemetry",
+        "com.amazon.client.metrics": "Amazon client metrics daemon",
+        "com.amazon.client.metrics.api": "Amazon metrics API service"
+      }
+    },
+    "2_oem_ads_recommendations": {
+      "label": "OEM ads, sponsored rows & store demos",
+      "default_action": "disable",
+      "packages": {
+        "com.google.android.tvrecommendations": "Android TV sponsored/recommended content rows",
+        "com.google.android.leanbacklauncher.recommendations": "Leanback launcher recommendation feed",
+        "com.xiaomi.mitv.payment": "Xiaomi TV payment and ad framework",
+        "com.xiaomi.mitv.upgrade": "Xiaomi PatchWall promo/ad updater (not Android security patches)",
+        "com.xiaomi.mitv.advert": "Xiaomi TV ad injection service",
+        "com.xiaomi.mitv.shop": "Xiaomi TV shopping carousel",
+        "com.mitv.gallery": "Xiaomi promotional screensaver/gallery",
+        "com.xiaomi.mitv.milinkservice": "Xiaomi MiLink promotional cast overlay",
+        "com.tcl.partnercustomizer": "TCL promotional home-screen customizer",
+        "com.tcl.appmarket2": "TCL duplicate ad-heavy app store",
+        "com.tcl.guard": "TCL TV Guard cleaner/booster bloat",
+        "com.tcl.overseas.live": "TCL sponsored live channel row",
+        "com.tcl.tvplus": "TCL Channel / free ad-supported TV promo row",
+        "com.sony.tv.home.addapp": "Sony promotional featured app row",
+        "com.sony.dtv.recommendationservice": "Sony home screen recommendation feed",
+        "com.amazon.windowshop": "Amazon Fire TV shopping app",
+        "com.amazon.btips": "Fire TV Tips and Tricks promotional notifications",
+        "com.amazon.kindle.fireotis": "Amazon marketing notification hooks",
+        "com.amazon.advertisingidsettings": "Amazon Advertising ID service",
+        "com.amazon.recess": "Amazon promotional screensaver/recess",
+        "com.amazon.hedwig": "Amazon Fire TV notification/promo push",
+        "com.amazon.kso.blackbird": "Amazon Special Offers / lockscreen ads",
+        "com.amazon.iterview": "Fire TV Ambient promotional screensaver"
+      }
+    },
+    "3_background_duplicate": {
+      "label": "Unused background & duplicate cast/cleaner services",
+      "default_action": "disable",
+      "packages": {
+        "com.tcl.miracast": "TCL Miracast screen mirroring (duplicate if using Chromecast/AirPlay)",
+        "com.tcl.multiscreeninteraction": "TCL T-Cast / MagiConnect background server",
+        "com.xiaomi.mitv.miservice": "Xiaomi background feedback/service helper",
+        "com.xiaomi.mitv.tvmanager": "Xiaomi TV Manager background RAM cleaner",
+        "com.xiaomi.mitv.handbook": "Xiaomi electronic user manual",
+        "com.google.android.backdrop": "Google Ambient Mode photo slideshow (keep if you like ambient wallpapers)",
+        "com.amazon.shoptv": "Amazon ShopTV background service",
+        "com.amazon.tcomm": "Amazon background communication helper",
+        "com.amazon.bueller.photos": "Amazon Photos screensaver sync"
+      }
+    },
+    "4_preloaded_apps": {
+      "label": "Preloaded OEM & partner apps",
+      "default_action": "review",
+      "packages": {
+        "com.google.android.play.games": "Google Play Games",
+        "com.google.android.videos": "Google TV / Play Movies & TV legacy app",
+        "com.google.android.youtube.tvmusic": "YouTube Music for TV",
+        "com.google.android.youtube.tv.music": "YouTube Music for TV (alt package)",
+        "com.google.android.music": "Google Play Music (deprecated)",
+        "com.amazon.imdb.tv.android.app": "Amazon Freevee / IMDb TV",
+        "com.amazon.bueller.music": "Amazon Music for Fire TV",
+        "com.amazon.luna": "Amazon Luna cloud gaming",
+        "com.xiaomi.mitv.calendar": "Xiaomi TV Calendar",
+        "com.xiaomi.mitv.weather": "Xiaomi TV Weather",
+        "com.tcl.browser": "TCL preinstalled web browser",
+        "com.opera.tv.browser": "Preinstalled Opera/Vewd TV browser"
+      }
+    },
+    "5_depends_on_user": {
+      "label": "Depends on user (streaming apps, voice, cast, stock launcher)",
+      "default_action": "ask",
+      "packages": {
+        "com.google.android.apps.tv.launcherx": "Google TV stock launcher (ONLY disable after a replacement launcher is installed and verified)",
+        "com.google.android.tvlauncher": "Android TV stock launcher (ONLY disable after a replacement launcher is installed and verified)",
+        "com.google.android.tungsten.setupwraith": "Google TV Setup Wizard (can reclaim Home after stock launcher is disabled; check post-reboot)",
+        "com.mitv.tvhome": "Xiaomi PatchWall stock launcher (ONLY disable after replacement launcher is verified)",
+        "com.amazon.tv.launcher": "Amazon Fire TV stock launcher (Fire OS may block replacement; verify first)",
+        "com.google.android.katniss": "Google Assistant / voice search on TV",
+        "com.google.android.apps.mediashell": "Chromecast built-in receiver",
+        "com.netflix.ninja": "Netflix",
+        "com.google.android.youtube.tv": "YouTube for TV",
+        "com.amazon.amazonvideo.livingroom": "Prime Video",
+        "com.disney.disneyplus": "Disney+",
+        "com.apple.atve.androidtv.appletv": "Apple TV app",
+        "com.hbo.hbonow": "Max (HBO)",
+        "com.hulu.livingroomplus": "Hulu",
+        "com.plexapp.android": "Plex",
+        "org.jellyfin.androidtv": "Jellyfin",
+        "com.spotify.tv.android": "Spotify for TV",
+        "tv.twitch.android.app": "Twitch"
+      }
+    }
+  },
+  "launcher_packages": {
+    "stock": [
+      "com.google.android.apps.tv.launcherx",
+      "com.google.android.tvlauncher",
+      "com.mitv.tvhome",
+      "com.amazon.tv.launcher",
+      "com.tcl.home",
+      "com.sony.dtv.homelauncher"
+    ],
+    "replacements": {
+      "flauncher": {
+        "package": "me.efesser.flauncher",
+        "name": "FLauncher",
+        "description": "Free, open-source, lightweight app grid with zero ads or sponsored rows"
+      },
+      "projectivy": {
+        "package": "com.spocky.projengmenu",
+        "name": "Projectivy Launcher",
+        "description": "Fast, customizable Android TV launcher with accessibility-based Home override and HDMI input cards"
+      },
+      "cleanyourtv": {
+        "package": "com.cleanyourtv.launcher",
+        "name": "CleanYourTV Apple TV-style Launcher",
+        "description": "Minimalist Apple TV-inspired native Android TV launcher (~80 MB vs ~192 MB stock, rotating wallpapers, zero ads)"
+      }
+    }
+  },
+  "privacy_settings": {
+    "android_tv": [
+      {
+        "namespace": "secure",
+        "key": "limit_ad_tracking",
+        "value": "1",
+        "description": "Opt out of personalized ads / ad tracking"
+      },
+      {
+        "namespace": "global",
+        "key": "send_action_app_error",
+        "value": "0",
+        "description": "Disable sending app error/diagnostic reports"
+      },
+      {
+        "namespace": "secure",
+        "key": "usage_metrics_marketing_enabled",
+        "value": "0",
+        "description": "Disable usage metrics and marketing data collection"
+      },
+      {
+        "namespace": "global",
+        "key": "upload_log_pref",
+        "value": "0",
+        "description": "Disable background diagnostic log uploads"
+      }
+    ],
+    "animation_fast": [
+      {
+        "namespace": "global",
+        "key": "window_animation_scale",
+        "value": "0.5",
+        "description": "Halve window open/close animation duration (2x snappier UI)"
+      },
+      {
+        "namespace": "global",
+        "key": "transition_animation_scale",
+        "value": "0.5",
+        "description": "Halve screen transition animation duration"
+      },
+      {
+        "namespace": "global",
+        "key": "animator_duration_scale",
+        "value": "0.5",
+        "description": "Halve UI animator duration scale"
+      }
+    ],
+    "animation_snappy": [
+      {
+        "namespace": "global",
+        "key": "window_animation_scale",
+        "value": "0.25",
+        "description": "4x faster window animations (micro-snappy UI)"
+      },
+      {
+        "namespace": "global",
+        "key": "transition_animation_scale",
+        "value": "0.25",
+        "description": "4x faster screen transitions"
+      },
+      {
+        "namespace": "global",
+        "key": "animator_duration_scale",
+        "value": "0.25",
+        "description": "4x faster UI animators"
+      }
+    ],
+    "animation_instant": [
+      {
+        "namespace": "global",
+        "key": "window_animation_scale",
+        "value": "0.0",
+        "description": "Disable window animations for instant UI response"
+      },
+      {
+        "namespace": "global",
+        "key": "transition_animation_scale",
+        "value": "0.0",
+        "description": "Disable transition animations for instant UI response"
+      },
+      {
+        "namespace": "global",
+        "key": "animator_duration_scale",
+        "value": "0.0",
+        "description": "Disable UI animator delays for instant UI response"
+      }
+    ]
+  }
+}

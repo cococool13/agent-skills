@@ -1,0 +1,232 @@
+{
+  "schema_version": 1,
+  "recommended_upstream_lists": [
+    {
+      "name": "HaGeZi Multi PRO",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
+      "formats": ["adguard", "pihole", "nextdns"],
+      "notes": "Broad, low-false-positive ad, tracker, and telemetry list; built into NextDNS as 'HaGeZi - Multi PRO'."
+    },
+    {
+      "name": "HaGeZi Native Tracker — Samsung",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.samsung.txt",
+      "platforms": ["tizen", "samsung"],
+      "notes": "Targets Samsung Tizen ACR, ads, and telemetry without breaking streaming apps."
+    },
+    {
+      "name": "HaGeZi Native Tracker — LG webOS",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.lgwebos.txt",
+      "platforms": ["webos", "lg"],
+      "notes": "Targets LG webOS Live Plus / ACR / ad banners."
+    },
+    {
+      "name": "HaGeZi Native Tracker — Roku",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.roku.txt",
+      "platforms": ["roku"],
+      "notes": "Targets Roku telemetry, home-screen ad tiles, and ACR."
+    },
+    {
+      "name": "HaGeZi Native Tracker — Amazon",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.amazon.txt",
+      "platforms": ["firetv", "amazon"],
+      "notes": "Targets Fire TV metrics, device analytics, and ad banners."
+    },
+    {
+      "name": "HaGeZi Native Tracker — Xiaomi",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.xiaomi.txt",
+      "platforms": ["androidtv", "googletv", "xiaomi"],
+      "notes": "Targets Xiaomi/PatchWall telemetry and ad endpoints."
+    },
+    {
+      "name": "HaGeZi Native Tracker — Apple",
+      "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt",
+      "platforms": ["appletv", "tvos"],
+      "notes": "Optional strict Apple telemetry blocking; Apple TV already has minimal tracking."
+    }
+  ],
+  "platforms": {
+    "androidtv": {
+      "safe_domains": [
+        "androidtvwatsonfe-pa.googleapis.com",
+        "androidtvchannels-pa.googleapis.com",
+        "firebaselogging-pa.googleapis.com",
+        "app-measurement.com",
+        "googleadservices.com",
+        "pagead2.googlesyndication.com",
+        "doubleclick.net",
+        "sambatv.com",
+        "ads.sambatv.com",
+        "acr.sambatv.com",
+        "alphonso.tv",
+        "tr.alphonso.tv",
+        "anoki.tv",
+        "log.miui.com",
+        "tracking.miui.com",
+        "data.mistat.xiaomi.com",
+        "api.ad.xiaomi.com",
+        "sdkconfig.ad.xiaomi.com",
+        "log.tclking.com",
+        "hwlog.tclking.com",
+        "ad.tclking.com",
+        "analytics.tcl.com"
+      ],
+      "allowlist_do_not_block": [
+        "connectivitycheck.gstatic.com",
+        "clients3.google.com",
+        "play.googleapis.com",
+        "android.clients.google.com"
+      ]
+    },
+    "firetv": {
+      "safe_domains": [
+        "device-metrics-us.amazon.com",
+        "device-metrics-us-2.amazon.com",
+        "fls-na.amazon.com",
+        "unagi-na.amazon.com",
+        "mads.amazon.com",
+        "mads-eu.amazon.com",
+        "aax-us-east.amazon-adsystem.com",
+        "aax-us-west.amazon-adsystem.com",
+        "aax-eu.amazon-adsystem.com",
+        "c.amazon-adsystem.com",
+        "s.amazon-adsystem.com",
+        "aviary.amazon.com",
+        "ktpx.amazon.com",
+        "arcus-uswest.amazon.com",
+        "fireoscaptiveportal.com"
+      ],
+      "allowlist_do_not_block": [
+        "d3p8zr0ffa9t17.cloudfront.net",
+        "spectrum.s3.amazonaws.com",
+        "atv-ps.amazon.com"
+      ]
+    },
+    "tizen": {
+      "safe_domains": [
+        "ads.samsung.com",
+        "ads.samsungadhub.com",
+        "ads.samsungads.com",
+        "ad.samsungadhub.com",
+        "samsungads.com",
+        "config.samsungads.com",
+        "events.samsungads.com",
+        "gpm.samsungqbe.com",
+        "log-config.samsungacr.com",
+        "samsungacr.com",
+        "acr0.samsungcloudplatform.com",
+        "log.internetat.tv",
+        "log-1.samsungacr.com",
+        "log-2.samsungacr.com",
+        "log-3.samsungacr.com",
+        "notice.samsungcloudsolution.com",
+        "noticecdn.samsungcloudsolution.com",
+        "osb-apps.samsungqbe.com",
+        "osb-v1.samsungqbe.com",
+        "osb-v2.samsungqbe.com",
+        "samsungcloudsolution.net"
+      ],
+      "allowlist_do_not_block": [
+        "time.samsungcloudsolution.com",
+        "osb.samsungqbe.com",
+        "lcprd1.samsungcloudsolution.net"
+      ]
+    },
+    "webos": {
+      "safe_domains": [
+        "lgsmartad.com",
+        "ad.lgsmartad.com",
+        "us.ad.lgsmartad.com",
+        "eu.ad.lgsmartad.com",
+        "yumenetworks.com",
+        "smartclip.net",
+        "smartclip.com",
+        "us.rdx2.lgtvsdp.com",
+        "eu.rdx2.lgtvsdp.com",
+        "us.info.lgsmartad.com",
+        "eu.info.lgsmartad.com",
+        "us.ibs.lgappstv.com",
+        "eu.ibs.lgappstv.com",
+        "ngfts.lge.com",
+        "snu.lge.com",
+        "su.lge.com",
+        "alphonso.tv",
+        "tr.alphonso.tv",
+        "lgad.cjpowercast.com"
+      ],
+      "allowlist_do_not_block": [
+        "us.lgtvsdp.com",
+        "eu.lgtvsdp.com",
+        "us.lgappstv.com",
+        "eu.lgappstv.com"
+      ]
+    },
+    "roku": {
+      "safe_domains": [
+        "scribe.logs.roku.com",
+        "cooper.logs.roku.com",
+        "liberty.logs.roku.com",
+        "austin.logs.roku.com",
+        "p.ads.roku.com",
+        "display.ravm.tv",
+        "cloudservices.roku.com",
+        "amoeba.web.roku.com",
+        "diagnostics.logs.roku.com",
+        "giga.logs.roku.com",
+        "amarillo.logs.roku.com",
+        "traces.sr.roku.com",
+        "events.sr.roku.com"
+      ],
+      "allowlist_do_not_block": [
+        "api.roku.com",
+        "my.roku.com",
+        "images.roku.com"
+      ]
+    },
+    "appletv": {
+      "safe_domains": [
+        "metrics.icloud.com",
+        "metrics.mzstatic.com",
+        "iadsdk.apple.com",
+        "api-adservices.apple.com",
+        "xp.apple.com",
+        "securemetrics.apple.com"
+      ],
+      "allowlist_do_not_block": [
+        "bag.itunes.apple.com",
+        "init.itunes.apple.com",
+        "play.itunes.apple.com",
+        "mesu.apple.com"
+      ]
+    }
+  },
+  "common_tracker_patterns": [
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "app-measurement.com",
+    "sambatv.com",
+    "alphonso.tv",
+    "anoki.tv",
+    "samsungads.com",
+    "samsungacr.com",
+    "samsungadhub.com",
+    "lgsmartad.com",
+    "logs.roku.com",
+    "ads.roku.com",
+    "amazon-adsystem.com",
+    "device-metrics",
+    "ad.xiaomi.com",
+    "mistat.xiaomi.com",
+    "tclking.com",
+    "scorecardresearch.com",
+    "demdex.net",
+    "omtrdc.net",
+    "branch.io",
+    "appsflyer.com",
+    "adjust.com",
+    "segment.io",
+    "mixpanel.com",
+    "conviva.com",
+    "newrelic.com"
+  ]
+}

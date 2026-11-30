@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "adb_guides": {
+    "default_androidtv": {
+      "title": "Android TV — Enable USB / Network ADB Debugging",
+      "steps": [
+        "On the TV remote, open Settings → Device Preferences → About (or Settings → System → About).",
+        "Scroll to 'Build' (or 'Android TV OS build') and press OK 7 times until 'You are now a developer!' appears.",
+        "Press Back once and open 'Developer options'.",
+        "Turn ON 'USB debugging'. If you also see 'Network debugging' or 'Wireless debugging', turn that ON too.",
+        "Find the TV's IP address at Settings → Network & internet → select your Wi-Fi/Ethernet → IP address (e.g. 192.168.1.x).",
+        "Keep the TV awake on the same Wi-Fi/router as your Mac. When the Mac connects, an 'Allow USB debugging?' dialog will appear on the TV — check 'Always allow from this computer' and press OK."
+      ],
+      "wireless_pairing_steps": [
+        "If port 5555 is closed (common on Android 11+ / Google TV): open Developer options → Wireless debugging → Pair device with pairing code.",
+        "Read the IP:PORT and 6-digit pairing code on screen, then run: `tv_debloat.py connect --host <IP> --pair-port <PAIR_PORT> --pair-code <CODE>`."
+      ],
+      "usb_warning": "Some Android TVs cut power to their USB ports while USB debugging is ON (a USB speaker, drive, or USB Ethernet adapter may lose power). Keep the session in one sitting and turn USB debugging OFF when finished if you use the USB port.",
+      "turn_off_after": "Settings → Device Preferences/System → Developer options → toggle USB debugging OFF (optional, recommended if you use USB accessories or don't need future ADB access)."
+    },
+    "googletv": {
+      "title": "Google TV (Chromecast, Sony, TCL, Hisense, Onn) — Enable ADB Debugging",
+      "steps": [
+        "On the TV remote, open Settings (gear icon, top-right) → System → About.",
+        "Scroll down to 'Android TV OS build' and press OK 7 times until 'You are now a developer!' appears.",
+        "Press Back once → open 'Developer options'.",
+        "Turn ON 'USB debugging' (and 'Wireless debugging' if present).",
+        "Find the TV's IP at Settings → Network & internet → your network → IP address.",
+        "When the Mac connects, approve the on-screen 'Allow USB debugging?' prompt (check 'Always allow from this computer' → OK)."
+      ],
+      "wireless_pairing_steps": [
+        "Google TV (Android 12/14) often requires Wireless debugging pairing first: Developer options → Wireless debugging → ON → Pair device with pairing code.",
+        "Run: `tv_debloat.py connect --host <IP> --pair-port <PAIR_PORT> --pair-code <CODE>` — the script pairs, connects, and switches ADB to port 5555 automatically."
+      ],
+      "usb_warning": "Google TV devices may disable USB host power while USB debugging is active (including USB-C hubs or USB Ethernet dongles). Check `dumpsys connectivity` before starting.",
+      "turn_off_after": "Settings → System → Developer options → toggle USB debugging OFF when done."
+    },
+    "firetv": {
+      "title": "Amazon Fire TV (Stick, Cube, Omni, Insignia/Toshiba Fire TV) — Enable ADB Debugging",
+      "steps": [
+        "On the Fire TV remote, open Settings (gear icon) → My Fire TV → About.",
+        "Highlight the FIRST row (your device name, e.g., 'Fire TV Stick 4K Max') and press Select/OK 7 times until 'No need, you are already a developer' appears.",
+        "Press Back once — 'Developer Options' now appears under My Fire TV.",
+        "Open Developer Options → turn ON 'ADB Debugging' (and 'Install unknown apps' / 'Apps from Unknown Sources' if sideloading a launcher).",
+        "Find the IP address at Settings → My Fire TV → About → Network.",
+        "When the Mac connects, approve the on-screen 'Allow USB debugging?' prompt (check 'Always allow from this computer' → OK)."
+      ],
+      "wireless_pairing_steps": [
+        "Fire TV listens directly on TCP port 5555 once ADB Debugging is ON — no pairing code needed."
+      ],
+      "usb_warning": "Fire TV Sticks powered from a TV USB port may reboot under load; plug into the wall adapter during optimization. Note: newer Fire OS 7/8 updates restrict replacing the default home launcher without an accessibility helper.",
+      "turn_off_after": "Settings → My Fire TV → Developer Options → turn ADB Debugging OFF when done."
+    }
+  },
+  "brand_overrides": {
+    "sony": {
+      "brand_label": "Sony Bravia (Google TV / Android TV)",
+      "notes": [
+        "Menu path: Settings → System → About → Android TV OS build (press OK 7 times) → Developer options → USB debugging.",
+        "Leave Sony Bravia Sync (`com.sony.dtv.braviasyncservice`) and TV input (`com.sony.dtv.tvx`) untouched — the script auto-locks both.",
+        "IP address: Settings → Network & Internet → Status (or your Wi-Fi network details)."
+      ]
+    },
+    "tcl": {
+      "brand_label": "TCL (Google TV / Android TV)",
+      "notes": [
+        "Menu path: Settings → System → About → Android TV OS build (7x) OR Settings → Device Preferences → About → Build (7x).",
+        "Known TCL traps auto-locked by script: `com.tcl.suspension` (Inputs/Source button), `com.tcl.ttvs` (System updates), `com.tcl.providers.config` & `com.tcl.initsetup` (Wi-Fi).",
+        "TCL Android 9 firmware may re-enable `com.tcl.usercenter` on reboot — `verify-reboot` detects and reports this honestly."
+      ]
+    },
+    "xiaomi": {
+      "brand_label": "Xiaomi / Mi TV / Redmi TV (Android TV / PatchWall)",
+      "notes": [
+        "Menu path: Settings → Device Preferences → About → Build (press OK 7 times) → Developer options → USB debugging.",
+        "China-market Xiaomi sets may reject APK sideloading (`INSTALL_FAILED_VERIFICATION_FAILURE`) or custom HOME launchers — run `launcher check` first.",
+        "Xiaomi HDMI/Live TV packages (`com.xiaomi.mitv.tvplayer`, `com.xiaomi.mitv.input`) are auto-locked."
+      ]
+    },
+    "nvidia": {
+      "brand_label": "NVIDIA Shield TV",
+      "notes": [
+        "Menu path: Settings → Device Preferences → About → Build (press OK 7 times) → Developer options → Network debugging = ON.",
+        "Shield displays its exact `<IP>:5555` right underneath the Network debugging toggle!",
+        "Shield handles FLauncher, Projectivy, and CleanYourTV cleanly with zero sideload locks."
+      ]
+    },
+    "hisense": {
+      "brand_label": "Hisense (Google TV / Android TV)",
+      "notes": [
+        "Confirm OS first: US Hisense U6/U7/U8 run Google TV (ADB supported); international models often run VIDAA OS (settings + DNS only).",
+        "On Google TV: Settings → System → About → Android TV OS build (7x) → Developer options → USB debugging."
+      ]
+    },
+    "chromecast": {
+      "brand_label": "Chromecast with Google TV / Google TV Streamer",
+      "notes": [
+        "Menu path: Settings → System → About → Android TV OS build (7x) → Developer options → USB debugging.",
+        "USB-C hub warning: turning on USB debugging may temporarily disable attached USB-C Ethernet/storage on some hubs."
+      ]
+    },
+    "onn": {
+      "brand_label": "Walmart Onn 4K / 4K Pro (Google TV)",
+      "notes": [
+        "Menu path: Settings → System → About → Android TV OS build (7x) → Developer options → USB debugging.",
+        "Very clean Google TV hardware — FLauncher / Projectivy / CleanYourTV work smoothly."
+      ]
+    }
+  },
+  "non_adb_guides": {
+    "tizen": {
+      "title": "Samsung Tizen — Privacy Settings & DNS Setup (No ADB)",
+      "steps": [
+        "Disable ACR: Settings → All Settings → General & Privacy → Terms & Privacy → Privacy Choices → uncheck 'Viewing Information Services'.",
+        "Disable Personalized Ads: In Privacy Choices, uncheck 'Interest-Based Advertisements' and 'Voice Recognition Services' (if unused).",
+        "Disable Smart Hub Auto-Launch: Settings → All Settings → General & Privacy → Smart Features → turn OFF 'Autorun Smart Hub' and 'Autorun Last App'.",
+        "Set Manual DNS (if using AdGuard Home / Pi-hole / NextDNS): Settings → General → Network → Network Status → IP Settings → DNS Setting → 'Enter manually' → enter your DNS filter IP.",
+        "Router Enforcement: Samsung TVs frequently fall back to 8.8.8.8 — apply the generated router port 53 DNAT + port 853 DoT block rule."
+      ]
+    },
+    "webos": {
+      "title": "LG webOS — Privacy Settings & DNS Setup (No ADB)",
+      "steps": [
+        "Disable ACR (Live Plus): Settings → General → System → Additional Settings → turn OFF 'Live Plus'.",
+        "Disable Home Ads & Promotions: Settings → General → System → Additional Settings → Home Settings → turn OFF 'Home Promotion', 'Content Recommendation', and optionally 'Home Auto Launch'.",
+        "Limit Ad Tracking: Settings → General → System → Additional Settings → Advertisement → turn ON 'Limit AD Tracking' and click 'Reset AD ID'.",
+        "Opt out of User Agreements: Settings → Support → Privacy & Terms → User Agreements → uncheck 'Viewing Information' and 'Interest-Based & Cross-Device Advertising'.",
+        "Set Manual DNS: Settings → General → Network → Wi-Fi/Wired Connection → Other Network Settings → Edit → uncheck 'Set Automatically' → enter your DNS filter IP."
+      ]
+    },
+    "roku": {
+      "title": "Roku OS — Privacy Settings & Router DNS Setup (No ADB)",
+      "steps": [
+        "Disable ACR: Settings → Privacy → Smart TV Experience → uncheck 'Use info from TV inputs' and 'Enable auto notifications'.",
+        "Disable Personalized Ads: Settings → Privacy → Advertising → turn OFF 'Personalized ads' / ON 'Limit ad tracking', then select 'Reset advertising identifier'.",
+        "Hide Sponsored Home Rows: Settings → Home screen → hide 'Featured Free', 'Recommendations', 'Live TV', 'What to Watch', and 'Backdrop'.",
+        "Network Layer Required: Roku does NOT expose a manual DNS setting and hardcodes 8.8.8.8/8.8.4.4 — you MUST assign a static DHCP lease and apply the router port 53 DNAT + port 853 block rule."
+      ]
+    },
+    "appletv": {
+      "title": "Apple TV (tvOS) — Privacy Hardening & Optional DNS",
+      "steps": [
+        "Disable Analytics: Settings → General → Privacy & Security → Analytics & Improvements → turn OFF 'Share Apple TV Analytics' and 'Improve Siri & Dictation'.",
+        "Disable Personalized Ads: Settings → General → Privacy & Security → Apple Advertising → turn OFF 'Personalized Ads'.",
+        "Disable Cross-App Tracking: Settings → General → Privacy & Security → Tracking → turn OFF 'Allow Apps to Ask to Track'.",
+        "Optional Manual DNS: Settings → Network → Wi-Fi/Ethernet → Configure DNS → Manual → enter your AdGuard Home / Pi-hole / NextDNS IP."
+      ]
+    },
+    "vidaa": {
+      "title": "Hisense VIDAA OS — Privacy Settings & DNS Setup (No ADB)",
+      "steps": [
+        "Disable ACR & Ads: Settings → System → Privacy / Terms & Conditions → opt out of 'Viewing Information / ACR' and 'Personalized Ads'.",
+        "Set Manual DNS: Settings → Network → Network Configuration → IP Settings → Static/Manual DNS → enter your DNS filter IP, plus router port 53 DNAT."
+      ]
+    },
+    "smartcast": {
+      "title": "Vizio SmartCast — Privacy Settings & DNS Setup (No ADB)",
+      "steps": [
+        "Disable ACR: Settings → System → Reset & Admin → Viewing Data → turn OFF.",
+        "Limit Ad Tracking: Settings → System → Advertising → turn ON 'Limit Ad Tracking'.",
+        "Set Manual DNS: Settings → Network → Manual Setup → DHCP OFF → set DNS to your DNS filter IP, plus router port 53 DNAT."
+      ]
+    }
+  }
+}

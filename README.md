@@ -10,7 +10,7 @@ npx skills add cococool13/agent-skills
 
 Choose the skills and agents you use. Review any example paths before running a skill. Keep personal defaults in your own `~/.agents/AGENTS.md`.
 
-## Personal skills (26)
+## Personal skills (28)
 
 | Job | Skills |
 | --- | --- |
@@ -20,6 +20,7 @@ Choose the skills and agents you use. Review any example paths before running a 
 | Writing and docs | [Humanize prose](skills/human-writing/SKILL.md), [draft copy with Neon](skills/neon-writer/SKILL.md), [style a document](skills/doc-style/SKILL.md), [rewrite a prompt](skills/prompt-rewrite/SKILL.md) |
 | Agent setup and browser | [Audit your agent setup](skills/ai-stack-audit/SKILL.md), [maintain your skill library](skills/maintain-skill-library/SKILL.md), [create a hook](skills/create-hook/SKILL.md), [log a papercut](skills/log-papercut/SKILL.md), [route browser and Mac automation](skills/agent-browsing/SKILL.md), [build a canvas](skills/canvas/SKILL.md) |
 | Launch and research | [Test a launch](skills/launch-qa-five-personas/SKILL.md), [review launch copy](skills/preship-four-personas/SKILL.md), [check billing and analytics](skills/stack-check/SKILL.md), [choose a research tool](skills/web-research-routing/SKILL.md), [research UI from real products](skills/mobbin-design/SKILL.md) |
+| Machine and devices | [Clean up your Mac](skills/mac-cleanup/SKILL.md), [debloat and speed up a TV](skills/tv-debloat/SKILL.md) |
 
 ## Third-party skills I use (from their authors)
 
