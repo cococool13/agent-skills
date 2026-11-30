@@ -29,8 +29,9 @@ SOURCE_SUFFIXES = {'.swift', '.py', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'
 PROTECTED_LOCATION = re.compile(r'(?:^|/)(?:\.env(?:$|\.)|\.dev\.vars|id_rsa|id_ed25519|\.ssh/|\.config/secrets/)', re.I)
 NOISE_RE = re.compile(
     r"(?:^|/)\.DS_Store$|(?:^|/)Thumbs\.db$|\.pyc$|(?:^|/)__pycache__(?:/|$)|\.log$|"
-    r"\.tsbuildinfo$|\.orig$|\.rej$|(?:^|/)\.claude/worktrees/|(?:^|/)\.worktrees/|"
-    r"(?:^|/)\.turbo/|(?:^|/)coverage/|(?:^|/)node_modules(?:/|$)|(?:^|/)\.next(?:/|$)",
+    r"\.tsbuildinfo$|\.orig$|\.rej$|(?:^|/)\.claude/worktrees/|(?:^|/)\.worktrees/|(?:^|/)worktrees/|"
+    r"(?:^|/)\.turbo/|(?:^|/)\.wrangler(?:/|$)|(?:^|/)dist(?:/|$)|"
+    r"(?:^|/)coverage/|(?:^|/)node_modules(?:/|$)|(?:^|/)\.next(?:/|$)",
     re.I,
 )
 DEPLOY_RE = re.compile(r"wrangler|cloudflare|deploy", re.I)
@@ -161,8 +162,10 @@ def inspect(repo: Path, to: str = "") -> dict:
     blockers = []
     if not branch:
         blockers.append("detached HEAD; check out the intended branch")
+    git_dir_raw = out(repo, "rev-parse", "--git-dir")
+    git_dir = Path(git_dir_raw) if Path(git_dir_raw).is_absolute() else (repo / git_dir_raw)
     for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
-        if (repo / out(repo, "rev-parse", "--git-path", marker)).exists():
+        if (git_dir / marker).exists():
             blockers.append("unfinished merge, rebase, cherry-pick or revert")
             break
     for row in status(repo):
@@ -172,8 +175,9 @@ def inspect(repo: Path, to: str = "") -> dict:
             blockers.append("unmerged index entries")
     staged = [p for p in run(repo, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if p]
     remote, target, merge_ref = destination(repo, branch, to)
-    remotes = out(repo, "remote").splitlines()
-    upstream = out(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}") if ok(repo, "rev-parse", "@{u}") else ""
+    remotes = [remote] if remote else out(repo, "remote").splitlines()
+    up_res = run(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    upstream = up_res.stdout.rstrip() if up_res.returncode == 0 else ""
     # The remote branch the push lands on; integrate against it, not the local upstream name.
     base = f"{remote}/{target}" if remote and ok(repo, "show-ref", "--verify", "--quiet", f"refs/remotes/{remote}/{target}") else ""
     ahead = behind = 0

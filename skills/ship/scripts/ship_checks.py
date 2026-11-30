@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import signal
 import subprocess
@@ -12,22 +13,44 @@ import time
 
 def discover(repo: Path) -> list[str]:
     """Candidates only: project instructions decide which checks are required."""
+    cmds: list[str] = []
+    for jf in ('justfile', 'Justfile', '.justfile'):
+        path = repo / jf
+        if path.is_file():
+            text = path.read_text(errors='ignore')
+            if re.search(r'^check(?:\s+[^:=]*)?\s*:', text, re.M):
+                cmds.append('just check')
+            break
     try:
         package = json.loads((repo / 'package.json').read_text())
         scripts = package.get('scripts', {})
-        if not isinstance(scripts, dict):
-            return []
+        if isinstance(scripts, dict):
+            manager = next((pm for lock, pm in (
+                ('pnpm-lock.yaml', 'pnpm'), ('bun.lock', 'bun'), ('bun.lockb', 'bun'),
+                ('yarn.lock', 'yarn'),
+            ) if (repo / lock).exists()), 'npm')
+            # Pick one spelling per check to avoid running aliases twice.
+            groups = [('typecheck', 'type-check', 'check:types'), ('lint',),
+                      ('format:check', 'check:format'), ('test:ci', 'test'), ('build',)]
+            cmds.extend(f'{manager} run {name}' for group in groups
+                        if (name := next((n for n in group if n in scripts), '')))
     except (OSError, ValueError, AttributeError):
-        return []
-    manager = next((pm for lock, pm in (
-        ('pnpm-lock.yaml', 'pnpm'), ('bun.lock', 'bun'), ('bun.lockb', 'bun'),
-        ('yarn.lock', 'yarn'),
-    ) if (repo / lock).exists()), 'npm')
-    # Pick one spelling per check to avoid running aliases twice.
-    groups = [('typecheck', 'type-check', 'check:types'), ('lint',),
-              ('format:check', 'check:format'), ('test:ci', 'test'), ('build',)]
-    return [f'{manager} run {name}' for group in groups
-            if (name := next((n for n in group if n in scripts), ''))]
+        pass
+    if (repo / 'pyproject.toml').is_file():
+        cmds.append('python3 -m pytest -q')
+    if (repo / 'Cargo.toml').is_file():
+        cmds.extend(['cargo clippy --all-targets', 'cargo test'])
+    if (repo / 'go.mod').is_file():
+        cmds.extend(['go vet ./...', 'go test ./...'])
+    if (repo / 'Package.swift').is_file():
+        cmds.append('swift test')
+    makefile = repo / 'Makefile'
+    if makefile.is_file():
+        text = makefile.read_text(errors='ignore')
+        for target in ('check', 'lint', 'test'):
+            if re.search(rf'^{target}\s*:', text, re.M):
+                cmds.append(f'make {target}')
+    return list(dict.fromkeys(cmds))
 
 
 def execute(repo: Path, commands: list[str], timeout: int) -> tuple[list[dict], str]:

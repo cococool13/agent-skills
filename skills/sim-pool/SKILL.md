@@ -1,28 +1,28 @@
 ---
 name: sim-pool
-description: Use before booting, building on, testing on or driving any iOS simulator, so no more than 2 sims run machine-wide. Also covers when to use a real iPhone through Device MCP instead.
+description: "Use before booting, building on, testing on, or driving any iOS simulator so at most 2 run machine-wide, or to pick a USB iPhone via Device MCP. Skip for creating/slimming sims (use slim-sim)."
 ---
 
 # Simulator pool
 
-Every agent (Claude, Codex, Cursor) gets an iOS simulator only through `~/.agents/skills/sim-pool/sim-pool`.
-The pool is `pool.txt`: two slim sims, `Slim iPhone 17` and `Slim iPhone 17 #2` (profile `../slim-sim/profile.json`).
-No more than `SIM_POOL_CAP` (2) sims run at once. Extra callers wait for a slot, then run.
+Every agent gets an iOS simulator only through `~/.agents/skills/sim-pool/sim-pool`.
+The pool is `pool.txt` (profile `../slim-sim/profile.json`). At most `SIM_POOL_CAP` (2) sims run machine-wide; extra callers wait for a slot.
 
-- Shell work (tests, scripts, `just check` pieces): `sim-pool run -- <cmd>`. The command gets `SIM_UDID` and `WAIVE_SIM_ID`.
-- MCP work (MobileBuildMCP, Device MCP, Xcode MCP): start `sim-pool hold 60` in the background and read `SIM_UDID=` from its output.
-  Point the tool at that UDID (MobileBuildMCP `session_set_defaults` with `simulatorId`; Device MCP `device: <udid>`). Run `sim-pool release <udid>` when you're done.
-  A hold ends by itself at the timeout.
-- Before every run, sim-pool shuts down leftovers. A leftover is a booted sim that no slot holds and no host process uses.
-  After every run, it uninstalls the user apps, resets the keychain and shuts the sim down. Seed again after each run.
-- `sim-pool status` shows the slots, the booted sims and free RAM.
+## Commands
 
-Never:
+- **Shell work (tests, scripts, `just check`):** `sim-pool run -- <cmd>`. Sets `SIM_UDID` (callers map any project-specific env vars themselves).
+- **MCP work (MobileBuildMCP, Device MCP, Xcode MCP):** start `sim-pool hold 60` in the background, read `SIM_UDID=` from output, pass that UDID to the tool (`simulatorId` / `device: <udid>`), then run `sim-pool release <udid>` when done (waits for wipe + shutdown; holds also auto-expire).
+- **Health & status:** `sim-pool doctor` checks `pool.txt` UDIDs against `xcrun simctl list devices` (also runs as a fast preflight in `run`/`hold`). `sim-pool status` shows slots, booted sims, and free RAM. `sim-pool sweep` shuts down unowned idle sims.
+
+Before each run, `sim-pool` shuts down leftovers (booted sims with no slot and no host process). After each run, it uninstalls user apps, resets the keychain, and shuts the sim down—re-seed per run.
+
+## Never
+
 - Create or clone a sim for a task.
-- Boot a sim that isn't in the pool (no Device MCP `start_simulator`, no `boot_sim` by name).
+- Boot a sim outside `pool.txt` (no Device MCP `start_simulator`, no `boot_sim` by name).
 - Leave a sim booted after your turn.
 
-A sim outside the pool that a host process is using still counts toward the cap, and sim-pool won't shut it down.
-A real iPhone is the only proof for Screen Time shields and the FamilyControls prompt, real push delivery, haptics, camera and NFC.
-For those, use Device MCP on a USB iPhone: `list_devices`, then `build_and_run` or `launch_app` with `device: <iPhone name>`, then `take_screenshot`.
-Phones don't count toward the cap.
+## Real iPhone (Device MCP)
+
+A booted sim outside the pool that a host process uses still counts toward the cap and is never shut down.
+Use a USB iPhone via Device MCP (`list_devices` -> `build_and_run` / `launch_app` with `device: <iPhone name>` -> `take_screenshot`) for Screen Time shields, FamilyControls prompts, real push delivery, haptics, camera, and NFC. Phones do not count toward the cap.

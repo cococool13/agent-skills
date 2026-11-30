@@ -2,7 +2,7 @@
 
 Synthesis reads only findings that a fresh agent re-derived. Producers never verify their own work.
 
-## Selection (deterministic; `scratch/merge-findings.py` pattern)
+## Selection (deterministic)
 1. All P0s.
 2. Top 25 non-P0 findings by impact x confidence.
 3. Every finding whose title or fix proposes delete, archive, remove, uninstall, retire or reclaim.

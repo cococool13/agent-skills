@@ -609,12 +609,22 @@ def launcher_install_apk(transport: AdbTransport, apk_path: pathlib.Path) -> Dic
     return {"installed": ok, "output": out, "hardware_wall": wall}
 
 
+def is_package_focused(dumpsys_output: str, pkg: str) -> bool:
+    """Return True only if `pkg` is the active focused/resumed activity, not merely in the backstack."""
+    focus_re = re.compile(r"\b(?:mFocusedApp|mResumedActivity|topResumedActivity)\b")
+    pkg_re = re.compile(rf"(?<![A-Za-z0-9_.]){re.escape(pkg)}/")
+    for line in dumpsys_output.splitlines():
+        if focus_re.search(line) and pkg_re.search(line):
+            return True
+    return False
+
+
 def launcher_switch(
     transport: AdbTransport,
     new_home_pkg: str,
     approved: bool,
 ) -> Dict[str, Any]:
-    """Safely switch default HOME activity and verify `mFocusedApp` actually focuses it."""
+    """Safely switch default HOME activity and verify `mFocusedApp`/`mResumedActivity`/`topResumedActivity` focuses it."""
     if not approved:
         raise PermissionError("Refusing to change default HOME launcher without --approve.")
     if not validate_package_name(new_home_pkg):
@@ -622,7 +632,7 @@ def launcher_switch(
     set_r = transport.shell(f"cmd package set-home-activity {new_home_pkg}")
     transport.shell("input keyevent KEYCODE_HOME")
     focus_r = transport.shell("dumpsys activity activities")
-    focused_match = new_home_pkg in focus_r.stdout
+    focused_match = is_package_focused(focus_r.stdout, new_home_pkg)
     res_home = parse_home_activity(
         transport.shell(
             "cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN"
@@ -1204,6 +1214,11 @@ def verify_kept_apps(
     return all_ok, results
 
 
+def _pm_disable_ok(res: CommandResult) -> bool:
+    """Confirm `pm disable-user` actually transitioned the package to a disabled state."""
+    return res.returncode == 0 and "new state: disabled" in res.stdout.lower()
+
+
 def _bisect_failing_batch(
     transport: AdbTransport,
     batch_items: List[Dict[str, str]],
@@ -1218,7 +1233,9 @@ def _bisect_failing_batch(
         return [], []
     if len(batch_items) == 1:
         item = batch_items[0]
-        transport.shell(f"pm disable-user --user 0 {item['package']}")
+        r = transport.shell(f"pm disable-user --user 0 {item['package']}")
+        if not _pm_disable_ok(r):
+            return [], [item]
         ok, _ = verify_kept_apps(transport, kept_apps)
         if ok:
             return [item], []
@@ -1230,26 +1247,30 @@ def _bisect_failing_batch(
     right = batch_items[mid:]
 
     # Test left half
+    left_applied: List[Dict[str, str]] = []
     for it in left:
-        transport.shell(f"pm disable-user --user 0 {it['package']}")
+        if _pm_disable_ok(transport.shell(f"pm disable-user --user 0 {it['package']}")):
+            left_applied.append(it)
     left_ok, _ = verify_kept_apps(transport, kept_apps)
     if left_ok:
-        safe_left, bad_left = left, []
+        safe_left, bad_left = left_applied, []
     else:
-        for it in left:
+        for it in left_applied:
             transport.shell(f"pm enable {it['package']}")
-        safe_left, bad_left = _bisect_failing_batch(transport, left, kept_apps)
+        safe_left, bad_left = _bisect_failing_batch(transport, left_applied, kept_apps)
 
     # Test right half (with safe_left remaining disabled)
+    right_applied: List[Dict[str, str]] = []
     for it in right:
-        transport.shell(f"pm disable-user --user 0 {it['package']}")
+        if _pm_disable_ok(transport.shell(f"pm disable-user --user 0 {it['package']}")):
+            right_applied.append(it)
     right_ok, _ = verify_kept_apps(transport, kept_apps)
     if right_ok:
-        safe_right, bad_right = right, []
+        safe_right, bad_right = right_applied, []
     else:
-        for it in right:
+        for it in right_applied:
             transport.shell(f"pm enable {it['package']}")
-        safe_right, bad_right = _bisect_failing_batch(transport, right, kept_apps)
+        safe_right, bad_right = _bisect_failing_batch(transport, right_applied, kept_apps)
 
     return safe_left + safe_right, bad_left + bad_right
 
@@ -1312,10 +1333,11 @@ def apply_plan(
             pkg = item["package"]
             # One pm command per shell call (never chained)
             r = transport.shell(f"pm disable-user --user 0 {pkg}")
-            if r.returncode == 0:
+            if _pm_disable_ok(r):
                 applied_in_batch.append(item)
             else:
-                cmd_errors.append({"package": pkg, "error": (r.stderr or r.stdout).strip()})
+                detail = (r.stderr or r.stdout).strip() or f"rc={r.returncode} without 'new state: disabled'"
+                cmd_errors.append({"package": pkg, "error": detail})
 
         kept_ok, kept_results = verify_kept_apps(transport, kept_apps) if kept_apps else (True, [])
         batch_entry: Dict[str, Any] = {
@@ -1350,6 +1372,8 @@ def apply_plan(
         batch_logs.append(batch_entry)
 
     settings_applied: List[Dict[str, Any]] = []
+    modified_settings_seen: Set[Tuple[str, str]] = set()
+    modified_settings: List[Dict[str, Any]] = []
     for s in plan.get("settings_to_apply", []):
         ns = s["namespace"]
         key = s["key"]
@@ -1358,15 +1382,20 @@ def apply_plan(
             continue
         if not re.match(r"^[A-Za-z0-9_.-]+$", key):
             continue
+        prev_val = snapshot["settings"].get(ns, {}).get(key)
         r = transport.shell(f"settings put {ns} {key} {shlex.quote(val)}")
+        ok = r.returncode == 0
+        if ok and (ns, key) not in modified_settings_seen:
+            modified_settings_seen.add((ns, key))
+            modified_settings.append({"namespace": ns, "key": key, "original": prev_val})
         settings_applied.append(
             {
                 "namespace": ns,
                 "key": key,
-                "previous": snapshot["settings"].get(ns, {}).get(key),
+                "previous": prev_val,
                 "value": val,
                 "description": s.get("description", ""),
-                "ok": r.returncode == 0,
+                "ok": ok,
             }
         )
 
@@ -1395,9 +1424,11 @@ def apply_plan(
             continue
         r = transport.shell(f"cmd package compile -m {mode} -f {pkg}", timeout=120)
         aot_compiled.append({"package": pkg, "mode": mode, "ok": r.returncode == 0})
+
+    snapshot["modified_settings"] = modified_settings
     if aot_compiled:
         snapshot["aot_compiled_packages"] = [a["package"] for a in aot_compiled if a["ok"]]
-        (snap_dir / "snapshot.json").write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
+    (snap_dir / "snapshot.json").write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
 
     cache_trimmed = False
     if plan.get("trim_caches"):
@@ -1466,26 +1497,49 @@ def undo_snapshot(
         else:
             errors.append(f"pm disable-user {pkg}: {(r.stderr or r.stdout).strip()}")
 
-    # 2. Restore modified settings across global/secure/system
+    # 2. Restore ONLY settings modified by apply_plan (when recorded) so OS-drifted settings are never clobbered.
     settings_restored: List[Dict[str, Any]] = []
     orig_settings: Dict[str, Dict[str, str]] = snapshot.get("settings", {})
-    for ns in ("global", "secure", "system"):
-        cur_table = parse_settings_list(transport.shell(f"settings list {ns}").stdout)
-        orig_table = orig_settings.get(ns, {})
-        all_keys = set(cur_table.keys()) | set(orig_table.keys())
-        for key in sorted(all_keys):
-            cur_val = cur_table.get(key)
-            orig_val = orig_table.get(key)
+    tracked_settings: Optional[List[Dict[str, Any]]] = snapshot.get("modified_settings")
+
+    if tracked_settings is not None:
+        affected_ns = sorted({entry["namespace"] for entry in tracked_settings if entry.get("namespace") in ("global", "secure", "system")})
+        cur_tables = {ns: parse_settings_list(transport.shell(f"settings list {ns}").stdout) for ns in affected_ns}
+        for entry in tracked_settings:
+            ns = entry["namespace"]
+            key = entry["key"]
+            orig_val = entry.get("original")
+            if ns not in cur_tables:
+                continue
+            cur_val = cur_tables[ns].get(key)
             if cur_val == orig_val:
                 continue
             if orig_val is None:
                 r = transport.shell(f"settings delete {ns} {key}")
                 settings_restored.append({"namespace": ns, "key": key, "action": "delete", "ok": r.returncode == 0})
             else:
-                r = transport.shell(f"settings put {ns} {key} {shlex.quote(orig_val)}")
+                r = transport.shell(f"settings put {ns} {key} {shlex.quote(str(orig_val))}")
                 settings_restored.append(
                     {"namespace": ns, "key": key, "action": "put", "value": orig_val, "ok": r.returncode == 0}
                 )
+    else:
+        for ns in ("global", "secure", "system"):
+            cur_table = parse_settings_list(transport.shell(f"settings list {ns}").stdout)
+            orig_table = orig_settings.get(ns, {})
+            all_keys = set(cur_table.keys()) | set(orig_table.keys())
+            for key in sorted(all_keys):
+                cur_val = cur_table.get(key)
+                orig_val = orig_table.get(key)
+                if cur_val == orig_val:
+                    continue
+                if orig_val is None:
+                    r = transport.shell(f"settings delete {ns} {key}")
+                    settings_restored.append({"namespace": ns, "key": key, "action": "delete", "ok": r.returncode == 0})
+                else:
+                    r = transport.shell(f"settings put {ns} {key} {shlex.quote(orig_val)}")
+                    settings_restored.append(
+                        {"namespace": ns, "key": key, "action": "put", "value": orig_val, "ok": r.returncode == 0}
+                    )
 
     # 3. Restore appops, standby buckets, and reset ART AOT profiles
     appops_restored: List[Dict[str, Any]] = []
@@ -1521,23 +1575,41 @@ def undo_snapshot(
     if sync_wait_sec > 0:
         time.sleep(sync_wait_sec)
 
-    # 5. Verify exact snapshot parity
+    # 5. Verify exact snapshot parity (scoped to tracked_settings when recorded)
     post_disabled = set(parse_pm_list_packages(transport.shell("pm list packages -d").stdout))
     pkg_diff = sorted((post_disabled ^ orig_disabled) & (orig_enabled | orig_disabled))
     settings_diffs: List[Dict[str, Any]] = []
-    for ns in ("global", "secure", "system"):
-        post_table = parse_settings_list(transport.shell(f"settings list {ns}").stdout)
-        orig_table = orig_settings.get(ns, {})
-        for key in sorted(set(post_table.keys()) | set(orig_table.keys())):
-            if post_table.get(key) != orig_table.get(key):
+    if tracked_settings is not None:
+        affected_ns = sorted({entry["namespace"] for entry in tracked_settings if entry.get("namespace") in ("global", "secure", "system")})
+        post_tables = {ns: parse_settings_list(transport.shell(f"settings list {ns}").stdout) for ns in affected_ns}
+        for entry in tracked_settings:
+            ns = entry["namespace"]
+            key = entry["key"]
+            expected = entry.get("original")
+            actual = post_tables.get(ns, {}).get(key)
+            if actual != expected:
                 settings_diffs.append(
                     {
                         "namespace": ns,
                         "key": key,
-                        "expected": orig_table.get(key),
-                        "actual": post_table.get(key),
+                        "expected": expected,
+                        "actual": actual,
                     }
                 )
+    else:
+        for ns in ("global", "secure", "system"):
+            post_table = parse_settings_list(transport.shell(f"settings list {ns}").stdout)
+            orig_table = orig_settings.get(ns, {})
+            for key in sorted(set(post_table.keys()) | set(orig_table.keys())):
+                if post_table.get(key) != orig_table.get(key):
+                    settings_diffs.append(
+                        {
+                            "namespace": ns,
+                            "key": key,
+                            "expected": orig_table.get(key),
+                            "actual": post_table.get(key),
+                        }
+                    )
 
     post_home = parse_home_activity(
         transport.shell(
@@ -1585,6 +1657,8 @@ def measure_tv(
     app_launches: Dict[str, Optional[int]] = {}
     gfx_stats: Dict[str, Dict[str, Optional[float]]] = {}
     for pkg in kept_apps:
+        if validate_package_name(pkg):
+            transport.shell(f"am force-stop {pkg}")
         ok, res = verify_kept_apps(transport, [pkg])
         app_launches[pkg] = res[0]["launch_ms"] if res else None
         gfx_r = transport.shell(f"dumpsys gfxinfo {pkg}")
@@ -1721,7 +1795,7 @@ def analyze_dns_log(
     def _is_tracker(domain: str) -> bool:
         d = domain.lower().strip(".")
         for td in tracker_domains:
-            if d == td or d.endswith("." + td) or td in d:
+            if d == td or d.endswith("." + td):
                 return True
         return False
 
@@ -2018,7 +2092,7 @@ def run_approved_pipeline(
         after = measure_tv(transport, kept_apps=kept_apps, include_boot=False)
     (run_dir / "after.json").write_text(json.dumps(after, indent=2) + "\n", encoding="utf-8")
 
-    # 5. Optional undo round-trip proof (undo -> confirm 100% parity -> re-apply)
+    # 5. Optional undo round-trip proof (undo -> confirm 100% parity -> re-apply & preserve custom launcher)
     undo_res: Optional[Dict[str, Any]] = None
     if verify_undo_roundtrip:
         undo_res = undo_snapshot(transport, run_dir / "snapshot", sync_wait_sec=0)
@@ -2033,6 +2107,8 @@ def run_approved_pipeline(
                 batch_size=batch_size,
                 sync_wait_sec=sync_wait_sec,
             )
+            if launcher_res and launcher_res.get("verified"):
+                launcher_res = launcher_switch(transport, launcher_res["requested_home"], approved=True)
 
     # 6. Final kept-app verification & Proof Report
     _, kept_final = verify_kept_apps(transport, kept_apps) if kept_apps else (True, [])
@@ -2083,6 +2159,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_det.add_argument("--os", dest="os_name", required=True)
     p_det.add_argument("--host", default=None)
     p_det.add_argument("--port", type=int, default=5555)
+    p_det.add_argument("--out", type=pathlib.Path, default=None, help="Optional file or directory to save tv-info.json.")
 
     p_sg = sub.add_parser("setup-guide", help="Print exact remote steps to enable TV debugging or privacy settings.")
     p_sg.add_argument("--brand", required=True)
@@ -2158,6 +2235,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_meas.add_argument("--dns-log", type=pathlib.Path, default=None)
     p_meas.add_argument("--tv-ip", default=None)
     p_meas.add_argument("--window-hours", type=float, default=1.0)
+    p_meas.add_argument("--platform", default="androidtv")
     p_meas.add_argument("--out", required=True, type=pathlib.Path)
 
     p_dns = sub.add_parser("dns-config", help="Generate DNS blocklists and optional router DNAT rules.")
@@ -2193,6 +2271,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.cmd == "detect":
         res = detect_tv(args.brand, args.model, args.os_name, host=args.host, port=args.port)
+        if args.out is not None:
+            out_path = args.out if args.out.suffix == ".json" else (args.out / "tv-info.json")
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(res, indent=2))
         return 0
 
@@ -2236,6 +2318,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 2
         print(json.dumps(res, indent=2))
+        if args.verify_undo and not res.get("undo_verified"):
+            return 1
         return 0
 
     if args.cmd == "launcher":
@@ -2284,6 +2368,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        tv_info_path = args.out / "tv-info.json"
+        if not tv_info_path.exists():
+            brand = adb.shell("getprop ro.product.manufacturer").stdout.strip() or "Android"
+            model = adb.shell("getprop ro.product.model").stdout.strip() or "TV"
+            os_hint = "Fire TV" if "amazon" in brand.lower() else "Android TV"
+            tv_info = detect_tv(brand, model, os_hint, transport=adb)
+            tv_info_path.write_text(json.dumps(tv_info, indent=2) + "\n", encoding="utf-8")
         md = format_plan_markdown(plan)
         (args.out / "PLAN.md").write_text(md, encoding="utf-8")
         print(md)
@@ -2326,7 +2417,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         adb = AdbTransport(args.target)
         dns_stats = None
         if args.dns_log:
-            dns_stats = analyze_dns_log(args.dns_log, tv_ip=args.tv_ip, window_hours=args.window_hours)
+            dns_stats = analyze_dns_log(
+                args.dns_log,
+                tv_ip=args.tv_ip,
+                window_hours=args.window_hours,
+                platform=args.platform,
+            )
         res = measure_tv(
             adb,
             kept_apps=args.keep_apps,

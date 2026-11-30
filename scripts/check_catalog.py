@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT / "skills"
 OVERLAYS_DIR = ROOT / "overlays/descriptions"
 README = ROOT / "README.md"
+ROUTING_EVAL = ROOT / "evals/routing.json"
 
 
 def parse_frontmatter(text: str) -> dict[str, str]:
@@ -67,11 +69,31 @@ def main() -> int:
             elif "allow_implicit_invocation: false" not in sidecar.read_text(encoding="utf-8"):
                 errors.append(f"{sdir.name}: agents/openai.yaml must set allow_implicit_invocation: false")
 
-    # 5. No description overlay targeting an own-repo skill
+        # 5. Single-line description, non-empty, <= 220 chars (no >- or | YAML block scalars)
+        desc = fm.get("description", "")
+        if not desc or desc in (">", ">-", "|", "|-"):
+            errors.append(f"{sdir.name}: description must be a single-line string (found {desc!r})")
+        elif len(desc) > 220:
+            errors.append(f"{sdir.name}: description is {len(desc)} chars (max 220)")
+
+    # 6. No description overlay targeting an own-repo skill
     if OVERLAYS_DIR.exists():
         for txt in sorted(OVERLAYS_DIR.glob("*.txt")):
             if txt.stem in own_skills:
                 errors.append(f"own-repo skill should be edited directly, not overlaid: {txt.relative_to(ROOT)}")
+
+    # 7. evals/routing.json covers every own-repo skill
+    if ROUTING_EVAL.exists():
+        routing = json.loads(ROUTING_EVAL.read_text(encoding="utf-8"))
+        covered: set[str] = set()
+        for case in routing.get("cases", []):
+            exp = case.get("expected", "")
+            if exp not in own_skills:
+                errors.append(f"evals/routing.json references unknown skill: {exp}")
+            covered.add(exp)
+        missing_eval = sorted(own_skills - covered)
+        if missing_eval:
+            errors.append(f"evals/routing.json missing coverage for: {', '.join(missing_eval)}")
 
     if errors:
         for err in errors:

@@ -1,22 +1,31 @@
 ---
 name: slim-sim
-description: Use when creating, checking, or reverting a SimSlim (lighter) iOS simulator, re-enabling a slimmed feature for one app, or running Apple's Xcode MCP build-install-tap-screenshot loop against it.
+description: "Use when creating, checking, or reverting a SimSlim iOS simulator, toggling slimmed features, or running the Xcode MCP build-tap-screenshot loop. For booking/running existing sims, use sim-pool."
 ---
 
 # Slim simulator
 
-Pool sims (book them through the `sim-pool` skill; never boot them directly): **Slim iPhone 17** `F8DE8415-5561-4308-8F4B-40A2A73A2D3B` and **Slim iPhone 17 #2** `A4F87D52-C5CD-4D5A-965A-24961506386B` (iOS 27.0). The stock backup was deleted on 2026-11-22; use `simslim off <udid>` to revert.
+Pool simulator UDIDs live in [../sim-pool/pool.txt](../sim-pool/pool.txt) (book them through `sim-pool`; never boot them directly). Revert any slimmed simulator to stock with `simslim off <udid>`.
+
 Profile: `profile.json` = `simslim on <udid> --except store,web,family,widgets,apps,telemetry,other`
 (keeps push, StoreKit/RevenueCat, universal links, Screen Time, widgets/Live Activities, MapKit, ATT/AdServices/DeviceCheck, App Intents, PassKit; drops Siri, Spotlight, iCloud, Mail/Calendar/Contacts, Photos, Messages, Continuity, Health, MDM).
 Measured 2026-11-14: stock 291 procs / 3.14 GB → this profile 144 / 1.43 GB → everything off 78 / 0.70 GB.
 
-- Create a new one (only when Cohen grows the pool, then add it to `../sim-pool/pool.txt`): `./slim-sim.sh create [name] [device-type] [runtime]`.
-- Check: `./slim-sim.sh check <udid>` (verify + doctor + measure).
-- App needs a dropped category (HealthKit, iCloud, Contacts, Photos...): `simslim enable <udid> health` (live, lost on next `on`); add `--save profile.json` to keep it.
-- Revert to stock: `simslim off <udid>`.
-- Never slim, erase or delete a sim you didn't create. Real-device only: Screen Time shields/FamilyControls prompt, haptics, camera, NFC, real push delivery.
+## Commands
 
-Xcode MCP (Xcode open, agent approved once): `python3 -I xcode_loop.py <proj> "Slim iPhone 17" <udid> <out_dir> "x y" -- <launch args>`.
+- Create a new slim sim (only when Cohen grows or rebuilds the pool, then update `../sim-pool/pool.txt` and run `sim-pool doctor`):
+  `"$HOME/.agents/skills/slim-sim/slim-sim.sh" create [name] [device-type] [runtime]`
+- Check a slim sim (verify + doctor + measure; shuts down if it booted it):
+  `"$HOME/.agents/skills/slim-sim/slim-sim.sh" check <udid>`
+- App needs a dropped category (HealthKit, iCloud, Contacts, Photos...): `simslim enable <udid> health` (live, lost on next `on`); add `--save "$HOME/.agents/skills/slim-sim/profile.json"` to keep it.
+- Revert to stock: `simslim off <udid>`.
+- Never slim, erase, or delete a sim you didn't create. Real-device only: Screen Time shields/FamilyControls prompt, haptics, camera, NFC, real push delivery.
+
+## Xcode MCP loop
+
+With Xcode open and the agent approved once:
+`python3 -I "$HOME/.agents/skills/slim-sim/xcode_loop.py" <proj> "<destination>" <udid> <out_dir> "x y" -- <launch args>`
+
 The loop switches Xcode's active run destination to the slim sim; switch it back in Xcode before running on a phone.
-The `xcode` plugin (`mcp__plugin_xcode-integration_xcode__*`) is installed; the script is the same server. After `DeviceInteractionInstallAndRun`, capture until `applicationState` is `Running` before tapping, or the tap lands on SpringBoard. Use hierarchy hitPoints.
-`activationBundleId` relaunches the app with no arguments: never pass it for apps that must launch seeded (Waive).
+The `xcode` plugin (`mcp__plugin_xcode-integration_xcode__*`) uses the same server (`xcrun mcpbridge`). After `DeviceInteractionInstallAndRun`, `xcode_loop.py` polls until `applicationState` is `Running` (failing instead of tapping SpringBoard) and always ends the session. Use hierarchy `hitPoints`.
+`activationBundleId` relaunches the app with no arguments: never pass it for apps that must launch seeded.

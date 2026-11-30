@@ -12,7 +12,9 @@ SKILL.md path and how to use it:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -20,7 +22,13 @@ import sys
 from pathlib import Path
 
 HOME = Path.home()
-SKILL_DIRS = [HOME / ".claude/skills", HOME / ".agents/skills", HOME / ".codex/skills"]
+SKILL_DIRS = [
+    HOME / ".claude/skills",
+    HOME / ".agents/skills",
+    HOME / ".codex/skills",
+    HOME / ".gemini/config/skills",
+    HOME / ".cursor/skills",
+]
 PLUGIN_CACHE = HOME / ".claude/plugins/cache"
 
 # name -> plugin that ships it (None = plain skill folder)
@@ -30,6 +38,8 @@ ADAPTERS = {
     "ponytail-review": None,
     "tdd": None,
     "diagnosing-bugs": None,
+    "sim-pool": None,
+    "slim-sim": None,
     "ios-simulator-skill": None,
     "screen-time-api-engineer": None,
     "axiom-accessibility": None,
@@ -42,6 +52,12 @@ ADAPTERS = {
     "create-formal-verification-skill": "pstack",
 }
 TOOLS = ["git", "python3", "node", "bun", "mise", "java", "xcodebuild", "npx"]
+TOOL_PROBES: dict[str, list[str] | None] = {
+    "xcodebuild": ["-version"],
+    "periphery": ["version"],
+    "codesign": None,
+    "spctl": None,
+}
 
 
 def version_key(p: Path) -> tuple:
@@ -78,27 +94,38 @@ def tool(name: str) -> str | None:
     where = shutil.which(name)
     if not where:
         return None
+    probe = TOOL_PROBES.get(name, ["--version"])
+    if probe is None:
+        return where
     try:
-        out = subprocess.run([where, "--version"], capture_output=True, text=True, timeout=10)
+        out = subprocess.run([where, *probe], capture_output=True, text=True, timeout=10)
+        if out.returncode != 0:
+            return None
         first = (out.stdout or out.stderr).strip().splitlines()
         return first[0] if first else where
     except (OSError, subprocess.TimeoutExpired):
-        return where
+        return None
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
+    with ThreadPoolExecutor(max_workers=min(8, len(TOOLS) or 1)) as pool:
+        tool_results = dict(zip(TOOLS, pool.map(tool, TOOLS)))
     report = {
         "adapters": {n: find(n, p) for n, p in ADAPTERS.items()},
-        "tools": {t: tool(t) for t in TOOLS},
+        "tools": tool_results,
     }
     sc = report["adapters"]["statechart"]
     if sc.get("path"):
-        report["statechartCommand"] = str(Path(sc["path"]).parent / "scripts" / "statechart")
-        report["statechartReady"] = bool(report["tools"]["mise"]) and bool(
-            report["tools"]["node"] or report["tools"]["bun"]
+        sc_cmd = Path(sc["path"]).parent / "scripts" / "statechart"
+        report["statechartCommand"] = str(sc_cmd)
+        report["statechartReady"] = (
+            sc_cmd.is_file()
+            and os.access(sc_cmd, os.X_OK)
+            and bool(report["tools"].get("mise"))
+            and bool(report["tools"].get("node") or report["tools"].get("bun"))
         )
     payload = json.dumps(report, indent=2) + "\n"
     if args.out:

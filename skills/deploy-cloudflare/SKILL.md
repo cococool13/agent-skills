@@ -1,62 +1,41 @@
 ---
 name: deploy-cloudflare
-description: "Use when deploying a site or app to Cloudflare Pages or Workers, configuring Wrangler, or verifying a Cloudflare deployment. Manual invocation recommended for production deploys."
+description: "Use when deploying to Cloudflare Pages or Workers, configuring Wrangler, or verifying a Cloudflare deploy. Manual invocation recommended for prod. Not for full repo merge/release (ship)."
 disable-model-invocation: true
 user-invocable: true
 ---
 
 # Deploy to Cloudflare
 
-Default hosting is Cloudflare (Workers with static assets for new sites; keep existing Pages projects as Pages). Read the project's `AGENTS.md` and `wrangler.jsonc` first — they win on commands, project name, `--env`, and secrets.
-
-For account IDs, host mappings, client-account boundaries, and retired projects on this machine, read `~/.agents/HOST-FACTS.md` (section "Cloudflare & domains") and `~/Projects/_ops/REPOS.md` before deploying.
-
-## Account and MCP
-
-- Confirm Wrangler targets the expected account before deploying: `npx wrangler whoami`.
-- Use the Cloudflare Code Mode MCP (`https://mcp.cloudflare.com/mcp`) for DNS, Access, Workers, Pages, D1, KV, R2, and email operations (`search`, then `execute`; `docs` for documentation). Wrangler login cannot list DNS records; pass `account_id` on `execute` when required.
-- Keep `cloudflare-bindings`, `cloudflare-builds`, and `cloudflare-observability` MCP servers disabled (they duplicate the Code Mode API as thousands of tools).
-
-## Pick the mode from the repo
-
-| Signal | Mode |
-| --- | --- |
-| `wrangler.jsonc` with `pages_build_output_dir` | **Pages** |
-| `wrangler.jsonc` with `assets.directory` or Worker `main` | **Workers** (static assets or OpenNext/Express) |
-| CI deploy script or push-triggered deploy | Prefer the project's release script over ad-hoc Wrangler flags |
+Read the project's `AGENTS.md` and `wrangler.jsonc`/`wrangler.toml` first — they win on commands, project name, `--env`, and secrets. For account IDs, host mappings, and client-account boundaries, check `~/.agents/HOST-FACTS.md` ("Cloudflare & domains").
 
 ## Pre-deploy
 
-1. `git status` — commit or stash first.
-2. `bash ~/.agents/skills/gitleaks-preflight/scripts/preflight.sh` — must pass before deploy.
+1. Run read-only config and tree check:
+   ```bash
+   python3 ~/.agents/skills/deploy-cloudflare/scripts/predeploy_check.py .
+   ```
+2. Run `bash ~/.agents/skills/gitleaks-preflight/scripts/preflight.sh` — must pass before deploy.
 3. Run the project's verify/build gate (`just check`, `npm run verify:full`, `pnpm build`, etc.).
-4. Confirm Wrangler account: `npx wrangler whoami`.
-5. Check `.assetsignore` so `.env*`, `_archive/`, and `*.md` are not uploaded.
+4. Confirm Wrangler targets the expected account: `npx wrangler whoami`.
+5. For **Workers Static Assets only** (`assets.directory` configured), verify `.assetsignore` excludes `.env*`, `_archive/`, and `*.md`.
 
 ## Deploy commands
 
-### Pages
+Prefer the project's release/deploy script over ad-hoc Wrangler flags.
 
-Pin `wrangler` in `devDependencies` and prefer the project's `npm run deploy`:
-
-```bash
-npm run build   # or pnpm build — match the repo's package manager
-npx wrangler pages deploy <outdir> --project-name=<name> --branch=main
-```
-
-### Workers static assets
-
-```bash
-npx wrangler deploy
-```
-
-### Workers apps (OpenNext / multi-env)
-
-Follow the project's deploy scripts (`npm run deploy`, `opennextjs-cloudflare deploy`, `wrangler deploy --env <env>`). Named `--env` values matter — a bare deploy can overwrite a scratch Worker or miss the target environment.
+- **Pages** (`pages_build_output_dir`):
+  ```bash
+  npm run build   # match the repo's package manager
+  npx wrangler pages deploy <outdir> --project-name=<name> --branch=main
+  ```
+- **Workers static assets** (`assets.directory`): `npx wrangler deploy`
+- **Workers apps / multi-env**: pass the explicit `--env <env>` (or run `npm run deploy` / `opennextjs-cloudflare deploy`). A bare deploy can overwrite a scratch Worker or miss the target environment.
+- **DNS / Access / D1 / KV / R2 / Email**: use Cloudflare Code Mode MCP (`search`, then `execute`; pass `account_id` when required).
 
 ## Secrets
 
-Never put secrets in `wrangler.jsonc`. Set them via Wrangler (name vars only; never print values):
+Never put secrets in `wrangler.jsonc`/`wrangler.toml`. Set via Wrangler (name vars only; never print values):
 
 ```bash
 npx wrangler pages secret put <NAME> --project-name=<name>
@@ -64,14 +43,14 @@ npx wrangler pages secret put <NAME> --project-name=<name>
 npx wrangler secret put <NAME>
 ```
 
-## Verify
+## Verify & common failures
 
-Open the `workers.dev`, `pages.dev`, or custom-domain URL from the deploy output in a real browser using the `agent-browsing` skill (Ardia) or the host's built-in browser pane. Confirm the change on the rendered page, not just HTTP 200. If no browser connects, state that browser verification did not run.
+Open the deployed URL in a real browser (`agent-browsing` / Ardia or built-in browser pane) and confirm the rendered change, not just HTTP 200. Watch for: missing `--env` or wrong `--project-name`, deploying from a preview worktree sharing a live Worker name, missing `nodejs_compat` / stale `compatibility_date`, stale CSP/`_headers` hashes, or incomplete `.assetsignore` on Workers Static Assets.
 
-## Common failures
+## Report
 
-- Missing `--env` or wrong `--project-name` deploying to a scratch Worker instead of the target site
-- Deploying from a build/preview worktree that shares a live Worker name
-- Missing `nodejs_compat` or stale `compatibility_date` on Workers apps
-- Stale CSP / `_headers` hashes after editing inline scripts
-- Uploading local secrets because `.assetsignore` was incomplete
+- Deployed URL (`workers.dev`, `pages.dev`, or custom domain)
+- Version or deployment ID
+- Target Cloudflare account (name/ID from `wrangler whoami`)
+- Browser verification result (or explicit note that browser verification did not run)
+- Rollback command (e.g., `npx wrangler rollback` or previous Pages deployment ID)

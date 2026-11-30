@@ -12,12 +12,11 @@ the markdown the copy rules run on, the second reads the page's CSS for fonts, c
 """
 # /// script
 # requires-python = ">=3.9"
-# dependencies = ["python-docx", "lxml"]
 # ///
 import os, re, sys, html, colorsys
 from html.parser import HTMLParser
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import build_docx as bd   # runs itself under uv when python-docx is missing
+import md_parser as bd   # pure-Python parser; no python-docx/uv cold-start
 
 FONT_LINK = '<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">'
 # The numbers are GUIDE.md section 4. Margins collapse in CSS, so each block states its full gap.
@@ -76,7 +75,7 @@ def table(rows):
 
 def build(md, out=None, smart=True, keep_numbers=False, fragment=False):
     """Returns (html, notes). Writes the page to `out` when given."""
-    global SMART; SMART = bd.SMART = smart
+    global SMART; SMART = smart
     notes, parts, rows, lst, title = [], [], [], None, ""
     def close():
         nonlocal rows, lst

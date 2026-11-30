@@ -2,10 +2,11 @@
 # Copy standard .gitleaks.toml into the current repo if missing.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${1:-.}"
 REPO="$(cd "$REPO" && pwd)"
 DEST="$REPO/.gitleaks.toml"
-TEMPLATE="${HOME}/.agents/skills/gitleaks-preflight/templates/gitleaks.toml"
+TEMPLATE="$SCRIPT_DIR/../templates/gitleaks.toml"
 
 if [[ -f "$DEST" ]]; then
   echo "exists: $DEST"

@@ -125,7 +125,7 @@ def validate(main_path: Path, profile: dict, journal: Journal) -> Path:
         executable = shutil.which('gitleaks')
         if not executable:
             raise Blocked('gitleaks is required to scan release artifacts')
-        result = subprocess.run([executable, 'dir', str(checkout / name), '--redact', '--no-banner'],
+        result = subprocess.run([executable, 'dir', *core.gitleaks_config(checkout), str(checkout / name), '--redact', '--no-banner'],
                                 capture_output=True, timeout=180)
         if result.returncode:
             raise Blocked('artifact scan rejected the output; raw scanner output withheld')

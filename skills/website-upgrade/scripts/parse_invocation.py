@@ -15,6 +15,7 @@ import argparse
 import json
 import re
 import sys
+from pathlib import Path
 
 IMPLEMENT_FLAGS = {"--implement", "--implement-locally"}
 REPORT_FLAGS = {"--report-only"}
@@ -55,28 +56,32 @@ def flag_body(flag: str) -> str:
 
 
 def looks_like_implement_typo(flag: str) -> bool:
-    body = flag_body(flag)
-    if f"--{body}" in IMPLEMENT_FLAGS or flag in IMPLEMENT_FLAGS:
+    if flag in IMPLEMENT_FLAGS:
         return False
+    body = flag_body(flag)
     compact = body.replace("-", "")
+    if not compact:
+        return False
     if compact.startswith("impl") or "implement".startswith(body) or body.startswith("implement"):
         return len(body) >= 3
     return levenshtein(compact, "implement") <= 2 or levenshtein(compact, "implementlocally") <= 2
 
 
 def looks_like_report_typo(flag: str) -> bool:
-    body = flag_body(flag)
     if flag in REPORT_FLAGS:
         return False
+    body = flag_body(flag)
     compact = body.replace("-", "")
-    if compact.startswith("report") or "reportonly".startswith(compact):
+    if not compact:
+        return False
+    if compact.startswith("report") or (len(compact) >= 3 and "reportonly".startswith(compact)):
         return True
-    return levenshtein(compact, "reportonly") <= 2 or levenshtein(compact, "auditonally") <= 2
+    return levenshtein(compact, "reportonly") <= 2 or levenshtein(compact, "auditonly") <= 2
 
 
 def classify(tokens: list[str]) -> dict:
-    flags = [t for t in tokens if t.startswith("--")]
-    positionals = [t for t in tokens if not t.startswith("--")]
+    flags = [t for t in tokens if t.startswith("-") and len(t) > 1 and t != "--"]
+    positionals = [t for t in tokens if not (t.startswith("-") and len(t) > 1)]
     unknown = [f for f in flags if f not in KNOWN]
     suspicious = [f for f in unknown if looks_like_implement_typo(f) or looks_like_report_typo(f)]
     report_typos = [f for f in unknown if looks_like_report_typo(f)]
@@ -84,7 +89,8 @@ def classify(tokens: list[str]) -> dict:
 
     has_report = any(f in REPORT_FLAGS for f in flags)
     has_implement = any(f in IMPLEMENT_FLAGS for f in flags)
-    nl_implement = any(IMPLEMENT_WORD.search(NEGATED_IMPLEMENT.sub(" ", p)) for p in positionals)
+    joined_positionals = " ".join(positionals)
+    nl_implement = bool(IMPLEMENT_WORD.search(NEGATED_IMPLEMENT.sub(" ", joined_positionals)))
 
     notes: list[str] = []
     if has_report and has_implement:
@@ -150,7 +156,6 @@ def main() -> int:
     result = classify(args.tokens)
     payload = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.out:
-        Path = __import__("pathlib").Path
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(payload, encoding="utf-8")

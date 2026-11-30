@@ -522,6 +522,127 @@ class TvDebloatTests(unittest.TestCase):
             self.assertEqual(a_stats["tracker_requests_per_hour"], 0.0)
             self.assertEqual(a_stats["blocked_tracker_queries"], 120)
 
+    def test_undo_ignores_os_drifted_settings(self):
+        mock = MockAdbTransport()
+        plan = td.build_plan(
+            mock,
+            self.db,
+            keep_apps=["com.netflix.ninja"],
+            animation_profile="animation_snappy",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = pathlib.Path(tmp) / "drift"
+            td.apply_plan(mock, plan, self.db, run_dir, approved=True, sync_wait_sec=0)
+            # Simulate Android OS drifting unrelated settings in the background
+            mock.settings["global"]["os_background_sync_ts"] = "1700000000"
+            mock.settings["system"]["screen_off_timeout"] = "300000"
+
+            undo_res = td.undo_snapshot(mock, run_dir / "snapshot", sync_wait_sec=0)
+            self.assertTrue(undo_res["verification"]["exact_match"], undo_res)
+            # OS-drifted settings must NOT be clobbered
+            self.assertEqual(mock.settings["global"]["os_background_sync_ts"], "1700000000")
+            self.assertEqual(mock.settings["system"]["screen_off_timeout"], "300000")
+            # Modified settings must be restored
+            self.assertEqual(mock.settings["global"]["window_animation_scale"], "1.0")
+
+    def test_apply_plan_checks_new_state_disabled_stdout(self):
+        class SilentFailDisableMock(MockAdbTransport):
+            def shell(self, cmd: str, timeout=None) -> td.CommandResult:
+                if cmd == "pm disable-user --user 0 com.tcl.bi":
+                    # Exits 0 without "new state: disabled"
+                    return td.CommandResult(0, "Error: SecurityException: cannot disable protected package\n", "")
+                return super().shell(cmd, timeout=timeout)
+
+        mock = SilentFailDisableMock()
+        plan = td.build_plan(mock, self.db, keep_apps=["com.netflix.ninja"], turbo_runtime=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            res = td.apply_plan(mock, plan, self.db, pathlib.Path(tmp) / "run", approved=True, sync_wait_sec=0)
+            disabled_pkgs = {p["package"] for p in res["disabled_packages"]}
+            self.assertNotIn("com.tcl.bi", disabled_pkgs)
+            all_errors = [e["package"] for b in res["batches"] for e in b["errors"]]
+            self.assertIn("com.tcl.bi", all_errors)
+
+    def test_launcher_switch_requires_focused_activity_not_backstack(self):
+        class BackstackOnlyMock(MockAdbTransport):
+            def shell(self, cmd: str, timeout=None) -> td.CommandResult:
+                if cmd == "dumpsys activity activities":
+                    return td.CommandResult(
+                        0,
+                        "  Hist #1: ActivityRecord{xyz u0 me.efesser.flauncher/.MainActivity}\n"
+                        "  mFocusedApp=ActivityRecord{abc u0 com.google.android.apps.tv.launcherx/.MainActivity}\n",
+                        "",
+                    )
+                return super().shell(cmd, timeout=timeout)
+
+        mock = BackstackOnlyMock()
+        sw = td.launcher_switch(mock, "me.efesser.flauncher", approved=True)
+        self.assertFalse(sw["focused_in_dumpsys"])
+        self.assertFalse(sw["verified"])
+
+        # topResumedActivity should be accepted as focused
+        self.assertTrue(
+            td.is_package_focused(
+                "  topResumedActivity=ActivityRecord{123 u0 me.efesser.flauncher/.MainActivity}",
+                "me.efesser.flauncher",
+            )
+        )
+        self.assertFalse(
+            td.is_package_focused(
+                "  mFocusedApp=ActivityRecord{123 u0 me.efesser.flauncher.extra/.MainActivity}",
+                "me.efesser.flauncher",
+            )
+        )
+
+    def test_detect_out_and_verify_undo_preserves_custom_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = pathlib.Path(tmp) / "run"
+            rc = td.main(["detect", "--brand", "Samsung", "--model", "S90C", "--os", "Tizen", "--out", str(out_dir)])
+            self.assertEqual(rc, 0)
+            tv_info_file = out_dir / "tv-info.json"
+            self.assertTrue(tv_info_file.exists())
+            self.assertEqual(json.loads(tv_info_file.read_text(encoding="utf-8"))["platform"], "tizen")
+
+        # Verify custom launcher is preserved across --verify-undo
+        mock = MockAdbTransport()
+        mock.installed.append("me.efesser.flauncher")
+        plan = td.build_plan(mock, self.db, keep_apps=["Netflix"], launcher_choice="flauncher")
+        tv_info = td.detect_tv("TCL", "55C735", "Google TV", host="192.168.1.50", transport=mock)
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = td.run_approved_pipeline(
+                mock,
+                plan,
+                tv_info,
+                self.db,
+                pathlib.Path(tmp) / "run_undo",
+                approved=True,
+                sync_wait_sec=0,
+                verify_undo_roundtrip=True,
+            )
+            self.assertTrue(summary["undo_verified"])
+            self.assertEqual(mock.active_home, "me.efesser.flauncher")
+
+    def test_measure_tv_force_stops_before_launch(self):
+        mock = MockAdbTransport()
+        td.measure_tv(mock, kept_apps=["com.netflix.ninja"])
+        fs_idx = mock.commands_run.index("am force-stop com.netflix.ninja")
+        start_indices = [i for i, c in enumerate(mock.commands_run) if c.startswith("am start -W -n com.netflix.ninja/")]
+        self.assertTrue(start_indices)
+        self.assertLess(fs_idx, start_indices[0])
+
+    def test_analyze_dns_log_domain_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp) / "q.jsonl"
+            lines = [
+                json.dumps({"client": "192.168.1.77", "question": {"name": "fakesamsungads.com"}, "reason": "NotFilteredNotFound"}),
+                json.dumps({"client": "192.168.1.77", "question": {"name": "not-doubleclick.net"}, "reason": "NotFilteredNotFound"}),
+                json.dumps({"client": "192.168.1.77", "question": {"name": "ads.samsungads.com"}, "reason": "NotFilteredNotFound"}),
+                json.dumps({"client": "192.168.1.77", "question": {"name": "samsungads.com"}, "reason": "NotFilteredNotFound"}),
+            ]
+            log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            stats = td.analyze_dns_log(log, tv_ip="192.168.1.77", window_hours=1.0, platform="tizen")
+            self.assertEqual(stats["total_queries"], 4)
+            self.assertEqual(stats["allowed_tracker_queries"], 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

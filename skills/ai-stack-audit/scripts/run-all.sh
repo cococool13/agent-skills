@@ -50,7 +50,11 @@ selftest() {
     if python3 -I "$HERE/$s" --selftest >"$t/o" 2>&1; then echo "ok $s"; else echo "FAIL $s"; tail -5 "$t/o"; rc=1; fi
   done
   if bash "$HERE/mac-dist.sh" --selftest >"$t/o" 2>&1; then echo "ok mac-dist.sh"; else echo "WARN mac-dist.sh (missing tool?)"; fi
-  if python3 -I "$STACKCTL" --selftest >"$t/o" 2>&1; then echo "ok stackctl.py"; else echo "FAIL stackctl.py"; rc=1; fi
+  if [[ -f "$STACKCTL" ]]; then
+    if python3 -I "$STACKCTL" --selftest >"$t/o" 2>&1; then echo "ok stackctl.py"; else echo "FAIL stackctl.py"; rc=1; fi
+  else
+    echo "skip stackctl.py (not present)"
+  fi
   # write_check catches a write outside the run dir and ignores noise paths
   mkdir -p "$t/w/.claude/projects/x" "$t/w/.agents"
   touch "$t/stamp"; sleep 1
@@ -81,7 +85,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
-RUN="${RUN:-$REVIEW/ai-stack-audit-$(date +%F)/script-run}"
+RUN="${RUN:-$REVIEW/ai-stack-audit-$(TZ=America/New_York date +%F)/script-run}"
 mkdir -p "$RUN/.tmp"
 export TMPDIR="$RUN/.tmp"
 STAMP="$RUN/.stamp"; touch "$STAMP"; sleep 1
@@ -96,7 +100,11 @@ step() { local name="$1"; shift; echo "== $name" | tee -a "$LOG"
 step redact-selftest bash "$HERE/redact.sh" --selftest
 step inventory bash "$HERE/inventory.sh" --out "$RUN"
 if [[ $GH -eq 1 ]] && gh auth status >/dev/null 2>&1; then step gh-fleet bash "$HERE/gh-fleet.sh" --out "$RUN"; else echo "== gh-fleet skipped" | tee -a "$LOG"; fi
-step stackctl-check sh -c "python3 -I '$STACKCTL' check --quiet > '$RUN/stackctl-check.txt' 2>&1; echo drift_exit=\$?"
+if [[ -f "$STACKCTL" ]]; then
+  step stackctl-check sh -c "python3 -I '$STACKCTL' check --quiet > '$RUN/stackctl-check.txt' 2>&1; echo drift_exit=\$?"
+else
+  echo "== stackctl-check skipped (not present)" | tee -a "$LOG"
+fi
 step mcp-hashes python3 -I "$HERE/mcp-hashes.py" from-transcripts --out "$RUN/baseline-mcp-tools.json"
 if [[ -n "$PREV" && -f "$PREV/baseline-mcp-tools.json" ]]; then
   step mcp-diff sh -c "python3 -I '$HERE/mcp-hashes.py' diff '$PREV/baseline-mcp-tools.json' '$RUN/baseline-mcp-tools.json' --warn-only > '$RUN/mcp-diff.txt'"
