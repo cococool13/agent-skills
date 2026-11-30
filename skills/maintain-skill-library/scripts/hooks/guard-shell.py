@@ -1095,8 +1095,18 @@ def _ask_command(name, argv0, args) -> bool:
                 pos.append(a)
         if any(_deploy_named(t) for t in pos):
             return True
+    # Risk-tiered local CI ship (Tier 0/1 auto-merge after ci-check; Tier 2 stops with needs-cohen).
+    # Keep unknown flags and all other ship/deploy/release scripts gated.
+    ci_ship_paths = {
+        ".ci/bin/ship", "./.ci/bin/ship", "ci/bin/ship", "./ci/bin/ship",
+        HOME + "/.agents/ci/bin/ship",
+    }
+    ci_ship_flags = ("--dry-run", "--no-merge")
     if name in INTERPRETERS:
         script = _script_arg(name, args)
+        if name in SHELLS and args and script == args[0]:
+            if os.path.expanduser(script) in ci_ship_paths and all(a in ci_ship_flags for a in args[1:]):
+                return False
         # Ship's default operation only plans. Keep Apply and unknown arguments
         # gated; do not exempt other scripts merely because they share a name.
         if name in ("python", "python3") and args and script == args[0]:
@@ -1111,6 +1121,8 @@ def _ask_command(name, argv0, args) -> bool:
                 return False
         if script and _deploy_named(script):
             return True
+    if os.path.expanduser(argv0) in ci_ship_paths and all(a in ci_ship_flags for a in args):
+        return False
     if "/" in argv0 and _deploy_named(argv0):
         return True  # ./deploy.sh, scripts/release/x.sh
     if _deploy_named(name) and re.search(r"\.(sh|py|js|mjs|cjs|ts|rb|pl)$", name):

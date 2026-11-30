@@ -11,9 +11,9 @@ is marked and its target is not opened or content-hashed.
 from __future__ import annotations
 
 import argparse
-import os
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -34,6 +34,15 @@ SECRET_NAMES = {
     "credentials.json",
     "secrets.json",
     "auth.json",
+}
+PRUNE_DIRS = {
+    ".git",
+    "node_modules",
+    ".build",
+    "DerivedData",
+    "dist",
+    ".next",
+    ".venv",
 }
 CONFIG_CANDIDATES = (
     "package.json",
@@ -57,6 +66,18 @@ CONFIG_CANDIDATES = (
     "CLAUDE.md",
     "CONTRIBUTING.md",
 )
+PROTECTED_META_KEYS = {
+    "schemaVersion",
+    "generatedAt",
+    "repo",
+    "gitWorkTree",
+    "commit",
+    "branch",
+    "dirtyDigest",
+    "dirtyPaths",
+    "configHash",
+    "tool",
+}
 
 
 def run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -152,14 +173,31 @@ def digest_file(repo: Path, path: Path) -> str:
     return h.hexdigest()
 
 
+def _walk_non_git(repo: Path, limit: int = 400) -> list[str]:
+    names: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(repo, followlinks=False):
+        cur = Path(dirpath)
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            if d in PRUNE_DIRS:
+                continue
+            cand = cur / d
+            if cand.is_symlink():
+                names.append(cand.relative_to(repo).as_posix())
+            else:
+                kept_dirs.append(d)
+        dirnames[:] = kept_dirs
+        for fname in sorted(filenames):
+            cand = cur / fname
+            if _is_recordable(cand):
+                names.append(cand.relative_to(repo).as_posix())
+    return sorted(names)[:limit]
+
+
 def dirty_digest(repo: Path) -> tuple[str, list[str], bool]:
     if not (repo / ".git").exists() and run_git(repo, "rev-parse", "--is-inside-work-tree").returncode != 0:
-        # Not a git work tree: hash a shallow listing so resume still notices churn.
-        names = sorted(
-            p.relative_to(repo).as_posix()
-            for p in repo.rglob("*")
-            if _is_recordable(p) and ".git" not in p.parts
-        )[:400]
+        # Not a git work tree: hash a pruned listing so resume still notices churn.
+        names = _walk_non_git(repo)
         h = hashlib.sha256()
         listed: list[str] = []
         for rel in names:
@@ -169,15 +207,21 @@ def dirty_digest(repo: Path) -> tuple[str, list[str], bool]:
             h.update(digest_file(repo, repo / rel).encode())
         return h.hexdigest(), listed, False
 
-    porcelain = run_git(repo, "status", "--porcelain", "-uall")
-    lines = [ln for ln in porcelain.stdout.splitlines() if ln.strip()]
+    porcelain = run_git(repo, "status", "--porcelain", "-uall", "-z")
     h = hashlib.sha256()
     h.update(porcelain.stdout.encode())
     names: list[str] = []
-    for line in lines:
-        rel = line[3:].strip()
-        if " -> " in rel:
-            rel = rel.split(" -> ", 1)[1]
+    tokens = porcelain.stdout.split("\0")
+    idx = 0
+    while idx < len(tokens):
+        entry = tokens[idx]
+        idx += 1
+        if not entry or len(entry) < 4:
+            continue
+        status = entry[:2]
+        rel = entry[3:]
+        if "R" in status or "C" in status:
+            idx += 1
         names.append(rel)
         path = repo / rel
         if _is_recordable(path):
@@ -216,6 +260,11 @@ def main() -> int:
         default="",
         help="space-separated unknown flags to record",
     )
+    parser.add_argument(
+        "--merge-json",
+        type=Path,
+        help="optional parse_invocation.py JSON file to merge into run-meta.json",
+    )
     args = parser.parse_args()
     repo = args.repo.resolve()
     if not repo.is_dir():
@@ -251,6 +300,19 @@ def main() -> int:
         "configHash": config_hash(repo),
         "tool": "scripts/fingerprint_run.py",
     }
+
+    if args.merge_json:
+        try:
+            extra = json.loads(args.merge_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"ERROR: cannot read --merge-json {args.merge_json}: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(extra, dict):
+            print("ERROR: --merge-json must contain a JSON object", file=sys.stderr)
+            return 2
+        for key, val in extra.items():
+            if key not in PROTECTED_META_KEYS:
+                meta[key] = val
 
     payload = json.dumps(meta, indent=2, sort_keys=True) + "\n"
     if args.out:

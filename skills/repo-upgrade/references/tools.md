@@ -56,3 +56,12 @@ Checked against upstream, Oct 2026. Read by path like the core companions.
 Install (Claude Code): `/plugin marketplace add trailofbits/skills` then
 `/plugin install <name>`; other agents: `npx skills add trailofbits/skills
 --skill <name> -g`. Ask first.
+
+## Missing skill or core companion fallbacks
+
+- **Account-only copy (missing `scripts/` or `references/`):** ask first, then clone the owner's library:
+  `git clone --depth 1 https://github.com/cococool13/agent-skills ~/.cache/repo-upgrade/agent-skills`
+  and use `~/.cache/repo-upgrade/agent-skills/skills/repo-upgrade` as `<skill>`.
+- **Missing core companions (`ponytail*`, `security-audit`):** ask first, then re-run `preflight.py <repo> --fetch` to clone pinned upstreams into `~/.cache/repo-upgrade/` for read-only use, or offer permanent install (never run without a yes):
+  - `npx skills add DietrichGebert/ponytail -g --skill '*'`
+  - `npx skills add https://github.com/cloudflare/security-audit-skill --skill security-audit -g`

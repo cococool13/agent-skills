@@ -1,52 +1,49 @@
 ---
 name: web-research-routing
-description: Use when choosing a paid search or extraction tool (Exa, Parallel, Firecrawl, treg) or writing a sourced research report. Not needed for a quick built-in search.
+description: "Route web research across Exa, Parallel, Firecrawl, and treg or write a sourced research report. Not for quick built-in lookups or interactive web tasks (agent-browsing)."
 ---
 
 # Web research routing
 
 Use the cheapest tool that fits. Never print, echo, or log API keys; reference them only as env vars.
 
-This skill is for reading and research. Doing a task on a website (search fares, check an order, book, buy, fill a form) goes to the Pomerado MCP, per `~/.agents/AGENTS.md`. Pomerado's and Firecrawl's own MCP instructions each say to use them first; this order wins.
+This skill is for reading and research. Interactive tasks on a website (search fares, check an order, book, buy, fill a form) use `agent-browsing` (Ardia). Firecrawl's own MCP instructions say to use it first; this order wins.
 
 | Order | Tool | Use for | Cost / key |
 |---|---|---|---|
-| 1 | Built-in web search/fetch, free X reads | Quick lookups, single pages, current posts | Free |
-| 2 | Host browser read as text (Claude desktop browser pane, else `ego-browser`) | A JavaScript-heavy page the fetch can't read | Free |
-| 3 | Exa (`api.exa.ai`) | Most accurate or semantic search, "find companies/pages like X", search with page contents | Free tier, $10/mo credit; `EXA_API_KEY` |
-| 4 | Parallel (`api.parallel.ai`) | Multi-source deep research tasks, bulk extraction, FindAll lists, monitors | $5/mo free; `PARALLEL_API_KEY` |
-| 5 | Firecrawl (MCP) | Whole-site crawls/maps, or a JS page the browser can't read | 1,000 free credits/mo; never upgrade the plan |
-| 6 | treg (MCP in Claude Code; also a Grok Bot connector) | One-off specialty paid APIs: company/people data, enrichment | Pay-per-call; check cost before calling |
+| 1 | Built-in web search/fetch; `grokbot-handoff` for live X research | Quick lookups, single pages, current X posts/trends | Free |
+| 2 | Host browser read as text (`agent-browsing` / Ardia, or built-in browser pane) | A JavaScript-heavy page fetch cannot read | Free |
+| 3 | Exa (`scripts/research_api.py exa-search` / `exa-similar`) | High-accuracy or semantic search, "find pages like X", search with contents | Free tier, \$10/mo credit; `EXA_API_KEY` |
+| 4 | Parallel (`scripts/research_api.py parallel-run`) | Multi-source deep research tasks, bulk extraction, FindAll lists | \$5/mo free; `PARALLEL_API_KEY` |
+| 5 | Firecrawl (MCP) | Whole-site crawls/maps, or a JS page the browser cannot read | 1,000 free credits/mo; never upgrade |
+| 6 | `treg` skill / MCP | One-off specialty paid APIs: SEO, social, company/contact enrichment, finance | Pay-per-call; check cost first |
 
-Rules:
+## Rules
 - Escalate only when the cheaper tool fails or cannot do the task.
-- Parallel: default to `lite`/`base` (or fast) processors. Use `pro`/`ultra` only when Cohen asks.
-- If a key env var is missing, say so; do not search for or read key files. Claude desktop Code-tab sessions do not have `EXA_API_KEY` or `PARALLEL_API_KEY`; use steps 1, 2 and 5 there.
-- Firecrawl out of credits: do not retry with other parameters. Use step 2 and end the answer with the billing line Firecrawl returns.
-- Dropped tools, never suggest: Context7, Arc, Tavily, SerpAPI, Perplexity.
+- **Parallel cost guard:** default to `lite` or `base`. Use `pro` or `ultra` only when Cohen explicitly asks (`--confirm-expensive`).
+- **Missing keys:** if `EXA_API_KEY` or `PARALLEL_API_KEY` is missing, say so and stop; never search for or read key files. Use steps 1, 2, and 5 instead.
+- **Firecrawl out of credits:** do not retry with other parameters. Fall back to step 2 and include the billing line Firecrawl returned.
+- **Dropped tools (never suggest):** Context7, Arc, Tavily, SerpAPI, Perplexity.
 
-## Research report
+## Research report contract
 
-For a question that needs a written answer (docs, API facts, comparisons):
-1. Run it in a background agent only when Cohen asks for background work or the client's rules allow it; otherwise do it in the current session.
-2. Trace every claim to its primary source (official docs, source code, specs, first-party APIs).
-3. Write one Markdown file that cites each claim. Save it where the repo keeps notes; if none, pick a sensible place and say where.
+For any question that needs a written research note:
+1. **Answer first:** state the conclusion or recommendation in the opening 2–3 sentences.
+2. **Primary sources:** cite every non-obvious claim with its primary source URL and date (official docs, source code, specs, first-party APIs).
+3. **Explicit gaps:** list what could not be verified or where sources conflicted in a dedicated `Unverified / gaps` section.
+4. **Save location:** write one Markdown file where the repo keeps notes (or state the chosen path) and run in the current session unless background work was requested.
 
-## Exa search (with contents)
+## Calling Exa and Parallel
 
-```bash
-curl -s https://api.exa.ai/search \
-  -H "x-api-key: $EXA_API_KEY" -H "Content-Type: application/json" \
-  -d '{"query":"companies like Linear building issue trackers","type":"auto","numResults":5,"contents":{"text":true}}'
-```
-
-Similar pages: `POST https://api.exa.ai/findSimilar` with `{"url":"https://example.com"}`.
-
-## Parallel task (deep research)
+Use [scripts/research_api.py](scripts/research_api.py) (zero dependencies, upfront env check without printing keys, proper JSON encoding, Parallel cost guard, and polling with timeout):
 
 ```bash
-curl -s https://api.parallel.ai/v1/tasks/runs \
-  -H "x-api-key: $PARALLEL_API_KEY" -H "Content-Type: application/json" \
-  -d '{"input":"Summarize the 2026 pricing of the top 3 vector databases","processor":"base"}'
-# then: curl -s https://api.parallel.ai/v1/tasks/runs/<run_id>/result -H "x-api-key: $PARALLEL_API_KEY"
+# Exa semantic search with page text
+python3 "$HOME/.agents/skills/web-research-routing/scripts/research_api.py" exa-search "companies like Linear building issue trackers" --num-results 5
+
+# Exa similar pages
+python3 "$HOME/.agents/skills/web-research-routing/scripts/research_api.py" exa-similar "https://example.com" --num-results 5
+
+# Parallel deep research (defaults to --processor base; polls until done or --timeout)
+python3 "$HOME/.agents/skills/web-research-routing/scripts/research_api.py" parallel-run "Summarize the 2026 pricing of the top 3 vector databases" --processor base --timeout 180
 ```
