@@ -1,6 +1,7 @@
 mod approve_once;
 mod deny_read;
 mod guard_shell;
+mod lint_dirty;
 mod secret;
 mod session_budget;
 mod stop_check;
@@ -25,6 +26,7 @@ fn dispatch_name() -> (String, Vec<String>) {
             ("session-budget".to_string(), args[1..].to_vec())
         }
         "approve-once" | "approve-once.py" => ("approve-once".to_string(), args[1..].to_vec()),
+        "lint-dirty" | "lint-dirty.py" => ("lint-dirty".to_string(), args[1..].to_vec()),
         _ => {
             if let Some(sub) = args.get(1) {
                 (sub.clone(), args[2..].to_vec())
@@ -43,13 +45,14 @@ fn main() {
         "stop-check" | "stop-check.py" => stop_check::run(&rest),
         "session-budget" | "session-budget.py" => session_budget::run(&rest),
         "approve-once" | "approve-once.py" => approve_once::run(&rest),
+        "lint-dirty" | "lint-dirty.py" => lint_dirty::run(&rest),
         "--version" | "-V" | "version" => {
             println!("agent-hooks {}", env!("CARGO_PKG_VERSION"));
             0
         }
         _ => {
             eprintln!(
-                "Usage: agent-hooks <guard-shell|deny-env-read|stop-check|session-budget|approve-once> [args...]"
+                "Usage: agent-hooks <guard-shell|deny-env-read|stop-check|session-budget|approve-once|lint-dirty> [args...]"
             );
             2
         }

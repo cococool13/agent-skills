@@ -1,1 +1,0 @@
-Use when creating a new RevenueCat project from scratch: apps, products, entitlements, offerings and packages in order.

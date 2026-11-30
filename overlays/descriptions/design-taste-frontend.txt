@@ -1,1 +1,0 @@
-Use only when Cohen names design-taste-frontend: a slow, token-heavy art-direction pass for one key landing page. All other new sites and pages go to hallmark.
