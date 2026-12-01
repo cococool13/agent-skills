@@ -35,6 +35,14 @@ def _find_biome(root: Path) -> str | None:
     return shutil.which("biome")
 
 
+def _find_ty() -> str | None:
+    found = shutil.which("ty")
+    if found:
+        return found
+    local = Path.home() / ".local" / "bin" / "ty"
+    return str(local) if local.is_file() else None
+
+
 def dirty_files(cwd: Path) -> tuple[Path | None, list[Path]]:
     out = subprocess.run(
         ["git", "status", "--porcelain", "-z", "--untracked-files=all"],
@@ -95,6 +103,25 @@ def lint(cwd: Path) -> list[str]:
             if s and not s.startswith(("Found ", "[*]", "help:")):
                 errors.append(s)
 
+    ty_files = [
+        p for p in files
+        if p.suffix.lower() == ".py" and _has_config(p, root, ("ty.toml", "pyproject.toml"))
+    ]
+    ty_bin = _find_ty() if ty_files else None
+    if ty_files and ty_bin:
+        res = subprocess.run(
+            [ty_bin, "check", "--output-format", "concise", *(str(p) for p in ty_files)],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if res.returncode != 0:
+            for line in res.stdout.splitlines():
+                s = line.strip()
+                if s and not s.startswith(("Found ", "All checks passed", "help:")):
+                    errors.append(s)
+
     biome_files = [
         p for p in files
         if p.suffix.lower() in BIOME_EXT and _has_config(p, root, ("biome.json", "biome.jsonc"))
@@ -139,6 +166,14 @@ def selftest() -> None:
         Path(d, "good.py").write_text("print(1)\n")
         errors = lint(Path(d))
         assert len(errors) == 1 and "bad.py" in errors[0] and "F401" in errors[0], errors
+    if _find_ty():
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            Path(d, "ty.toml").write_text("")
+            Path(d, "bad.py").write_text('x: int = "bad"\n')
+            Path(d, "good.py").write_text("y: int = 1\n")
+            errors = lint(Path(d))
+            assert len(errors) == 1 and "bad.py" in errors[0] and "invalid-assignment" in errors[0], errors
     print("lint-dirty selftest: ok")
 
 

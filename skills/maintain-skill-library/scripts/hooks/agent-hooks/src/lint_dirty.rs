@@ -49,6 +49,19 @@ fn find_biome(root: &Path) -> Option<PathBuf> {
     find_in_path("biome")
 }
 
+fn find_ty() -> Option<PathBuf> {
+    if let Some(p) = find_in_path("ty") {
+        return Some(p);
+    }
+    let home = env::var_os("HOME")?;
+    let local = PathBuf::from(home).join(".local/bin/ty");
+    if local.is_file() {
+        Some(local)
+    } else {
+        None
+    }
+}
+
 fn dirty_files(cwd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
     let status_out = Command::new("git")
         .args(["status", "--porcelain", "-z", "--untracked-files=all"])
@@ -143,6 +156,42 @@ fn lint(cwd: &Path) -> Vec<String> {
         }
     }
 
+    let ty_files: Vec<&PathBuf> = files
+        .iter()
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("py"))
+                .unwrap_or(false)
+                && has_config(p, &root, &["ty.toml", "pyproject.toml"])
+        })
+        .collect();
+
+    if !ty_files.is_empty() {
+        if let Some(ty) = find_ty() {
+            let mut cmd = Command::new(ty);
+            cmd.args(["check", "--output-format", "concise"])
+                .current_dir(&root);
+            for f in &ty_files {
+                cmd.arg(f);
+            }
+            if let Ok(out) = cmd.output() {
+                if !out.status.success() {
+                    for line in String::from_utf8_lossy(&out.stdout).lines() {
+                        let s = line.trim();
+                        if !s.is_empty()
+                            && !s.starts_with("Found ")
+                            && !s.starts_with("All checks passed")
+                            && !s.starts_with("help:")
+                        {
+                            errors.push(s.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let biome_files: Vec<&PathBuf> = files
         .iter()
         .filter(|p| {
@@ -224,6 +273,37 @@ fn selftest() -> i32 {
         Ok(())
     })();
     let _ = fs::remove_dir_all(&dir);
+    if ok.is_ok() && find_ty().is_some() {
+        let ty_dir = env::temp_dir().join(format!("lint-dirty-ty-selftest-{}", process::id()));
+        let _ = fs::remove_dir_all(&ty_dir);
+        let ty_ok = (|| -> Result<(), String> {
+            fs::create_dir_all(&ty_dir).map_err(|e| e.to_string())?;
+            let init = Command::new("git")
+                .args(["init", "-q"])
+                .arg(&ty_dir)
+                .status()
+                .map_err(|e| format!("git init failed: {}", e))?;
+            if !init.success() {
+                return Err("git init returned nonzero".into());
+            }
+            fs::write(ty_dir.join("ty.toml"), "").map_err(|e| e.to_string())?;
+            fs::write(ty_dir.join("bad.py"), "x: int = \"bad\"\n").map_err(|e| e.to_string())?;
+            fs::write(ty_dir.join("good.py"), "y: int = 1\n").map_err(|e| e.to_string())?;
+            let errors = lint(&ty_dir);
+            if errors.len() != 1
+                || !errors[0].contains("bad.py")
+                || !errors[0].contains("invalid-assignment")
+            {
+                return Err(format!("unexpected ty errors: {:?}", errors));
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&ty_dir);
+        if let Err(msg) = ty_ok {
+            eprintln!("lint-dirty selftest FAIL (ty): {}", msg);
+            return 1;
+        }
+    }
     match ok {
         Ok(()) => {
             println!("lint-dirty selftest: ok");

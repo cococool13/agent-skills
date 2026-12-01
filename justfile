@@ -5,7 +5,11 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Everything, in parallel.
 check:
-    .ci/bin/ci-par gate hook-selftests ship-tests library-tests gitleaks
+    .ci/bin/ci-par gate hook-selftests ship-tests library-tests ty gitleaks
+
+# Python type check via Astral ty (baselined in ty-baseline.json).
+ty:
+    ty check --output-format concise
 
 # Changed files since origin/main plus uncommitted work; skips the minute-long suites.
 check-fast:
