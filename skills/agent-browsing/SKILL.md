@@ -1,22 +1,24 @@
 ---
 name: agent-browsing
-description: "Use before opening, reading, or acting on a web page or operating a Mac app; picks Ardia or cua-driver and enforces browser handoff rules. Skip for plain curl or API fetches without login."
+description: "Use before opening, reading, or acting on a web page or Mac app; routes across Ardia, agent-browser (Lightpanda), OpenCode Browse, and cua-driver with handoff rules."
 ---
 
 # Agent browsing and computer use
 
-Cohen's agents share one setup on this Mac. Ardia is the agents' browser. Search is Cohen's own browser and his default: never drive it, open tabs in it, run `open https://...` (which launches Search), or change the default.
+Cohen's agents share one setup on this Mac. Ardia is the agents' primary browser, with `agent-browser` (Lightpanda) for low-RAM parallel public reads. Search is Cohen's own browser and his default: never drive it, open tabs in it, run `open https://...` (which launches Search), or change the default.
 
 ## Pick the tool
 
-| Job | Use | Skill with the details |
+| Job | Use | Skill / details |
 | --- | --- | --- |
-| Read or act on a web page | `ardia browse` in Ardia | `ardia` (`ardia --skill` prints it) |
-| A page `ardia browse` can't handle (it fails twice the same way, or you need handoff, demonstrate or tab recording) | OpenCode Browse MCP (`browse`) inside Ardia | its MCP tools, or `browse --help` |
+| Read, debug, or act on a web page (logged-in, interactive, JS, DevTools) | `ardia browse` in Ardia | `ardia` (`ardia --skill` prints it) |
+| Unauthenticated bulk / parallel / same-directory subagent reads (low RAM) | `agent-browser --session <id>` (defaults to Lightpanda via `~/.agent-browser/config.json`) | `agent-browser --help` |
+| A page `ardia browse` can't handle (fails twice the same way, or needs handoff, demonstrate, or tab recording) | OpenCode Browse MCP (`browse`) inside Ardia | its MCP tools, or `browse --help` |
 | A native Mac app | cua-driver through `ardia computer` (CLI) or the `cua-driver` MCP server | `cua-driver` |
 
-- Plain docs or an API with no login: `curl` or the client's web fetch is fine. Use Ardia when logins, JavaScript or the user's session matter.
-- Don't use Playwright, Chrome, Claude in Chrome or the client's own computer-use tools for this unless Cohen names them.
+- Plain static docs or an API with no login: `curl` or the client's web fetch is fine. Use `agent-browser` (Lightpanda) when parallel JS-rendered public reads need low RAM or `--session <id>` isolation in the same working directory. Use Ardia when logins, full Chromium rendering, DevTools (`errors`, `network`, `react`, `perf`, `logpoint`, `cdp`), or the user's session matter.
+- **Lightpanda escalation rule:** Lightpanda has no GPU/WebGL renderer and cannot pass Cloudflare Turnstile or anti-bot checks. If `agent-browser` returns HTTP 403, a challenge page, or an empty DOM, **never retry on Lightpanda** — escalate immediately to `ardia browse`.
+- Don't use Playwright, Chrome, `@playwright/mcp`, `chrome-devtools-mcp`, Claude in Chrome, or the client's own computer-use tools unless Cohen names them (e.g., on-demand `playwright-cli --browser webkit` for Safari parity or `chrome-devtools-mcp` for WebMCP testing).
 
 ## Finish in one call
 
@@ -39,7 +41,8 @@ Model turns, not the browser, are most of a browsing task's time (about 80% when
 
 ## Close what you open
 
-- End every task with `ardia browse close` (it closes only the tabs your session opened), except tabs left open for an active handoff.
+- End every Ardia task with `ardia browse close` (it closes only the tabs your session opened), except tabs left open for an active handoff.
+- End every `agent-browser` task with `agent-browser --session <id> close` so no background Lightpanda daemon lingers.
 - OpenCode Browse: close your tabs with its `tabs` MCP tool (there is no `browse tabs close` CLI subcommand), or close Ardia session tabs with `ardia browse close`—again, except tabs left open for an active handoff.
 - cua-driver: quit only apps you launched, and only if they weren't already running.
 
