@@ -1,57 +1,232 @@
 #!/usr/bin/env bash
-# sim-pool: a fixed pool of slim iOS simulators, at most SIM_POOL_CAP (default 2) booted machine-wide.
-#   sim-pool run -- <cmd...>   wait for a slot, boot its sim, run cmd with SIM_UDID set, then clean up
-#   sim-pool hold [minutes]    wait for a slot, boot it, print SIM_UDID, keep it until killed or timeout
-#                              (default 60); for MCP-driven work. Run it in the background.
-#   sim-pool release <udid>    end the hold on that sim and wait for wipe + shutdown to finish
-#   sim-pool doctor            validate pool.txt UDIDs against available simulators
-#   sim-pool status            slots, booted sims, free RAM
-#   sim-pool sweep             shut down booted sims no slot or CI lock owns
-# Before a run: leftovers are shut down. After: user apps uninstalled, keychain reset, sim shut down.
-# The pool is pool.txt next to this script (one UDID per line, the line number is the slot).
-# A booted sim outside the pool that a host process is using (xcodebuild, simctl, agent-device name its
-# UDID) counts toward the cap and is never shut down; an idle one is a leftover.
+# sim-pool: fixed pool of slim iOS simulators, at most SIM_POOL_CAP (default 2) booted machine-wide.
+#   sim-pool run -- <cmd...>        wait for a slot, boot if cold, run cmd with SIM_UDID set, wipe on exit
+#   sim-pool hold [minutes]         wait for a slot, boot if cold, print SIM_UDID, hold until released/timeout
+#   sim-pool release <udid> [--shutdown]  end hold on that sim (wait for wipe; --shutdown skips warm keep)
+#   sim-pool doctor                 validate pool.txt UDIDs against available simulators
+#   sim-pool status                 slots, warm/booted sims, free RAM
+#   sim-pool sweep [--all]          shut down unowned leftovers + expired warm sims (--all shuts down warm too)
+#   sim-pool clean                  delete unavailable sims and reclaim disk bloat on pool sims
+# Warm pool: SIM_POOL_WARM_SECONDS (default 300; 0 = shut down immediately). After wipe, pool sims stay
+# booted for fast reuse (~50ms handoff) and a singleton idle reaper shuts them down once idle expires.
+# Set SIM_POOL_SLIM_WATCH=1 to run `simslim watch` during `run` (for xcodebuild parallel-testing clones).
+# A booted sim outside the pool that a host process is using counts toward the cap and is never shut down.
 set -euo pipefail
 shopt -s nullglob
 
-dir="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+self="$(readlink -f "$0")"
+dir="$(cd "$(dirname "$self")" && pwd)"
 pool_file="${SIM_POOL_FILE:-$dir/pool.txt}"
+profile_file="${SIM_POOL_PROFILE:-$dir/../slim-sim/profile.json}"
 state="${XDG_CACHE_HOME:-$HOME/.cache}/sim-pool"
 mkdir -p "$state"
 
+[[ -r "$pool_file" ]] || { echo "sim-pool: cannot read pool file: $pool_file" >&2; exit 2; }
+
 pool=()
-while IFS= read -r line; do
-  [[ -n "$line" ]] && pool+=("$line")
-done < <(grep -oE '^[0-9A-F-]{36}' "$pool_file" || true)
+seen_udids=$'\n'
+while IFS= read -r line || [[ -n "$line" ]]; do
+  if [[ "$line" =~ ^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}) ]]; then
+    u="${BASH_REMATCH[1]}"
+    [[ "$u" == *[a-f]* ]] && u="$(printf '%s' "$u" | tr '[:lower:]' '[:upper:]')"
+    if [[ "$seen_udids" != *$'\n'"$u"$'\n'* ]]; then
+      pool+=("$u")
+      seen_udids+="$u"$'\n'
+    fi
+  fi
+done < "$pool_file"
 
 (( ${#pool[@]} > 0 )) || { echo "sim-pool: no simulator UDIDs found in $pool_file" >&2; exit 2; }
+
 if [[ -n "${SIM_POOL_CAP:-}" ]]; then
+  [[ "$SIM_POOL_CAP" =~ ^[1-9][0-9]*$ ]] || { echo "sim-pool: invalid SIM_POOL_CAP: $SIM_POOL_CAP" >&2; exit 2; }
   cap="$SIM_POOL_CAP"
   (( cap <= ${#pool[@]} )) || { echo "sim-pool: cap $cap exceeds pool size ${#pool[@]}" >&2; exit 2; }
 else
   cap=$(( ${#pool[@]} < 2 ? ${#pool[@]} : 2 ))
 fi
 
-live() { local p; p="$(cat "$1/pid" 2>/dev/null || true)"; [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; }
-owned() { local s; for s in "$state"/slot-*; do live "$s" && [[ "$(cat "$s/udid" 2>/dev/null || true)" == "$1" ]] && return 0; done; return 1; }
-busy() { ps -axo command= | grep -F "$1" | grep -vF "CoreSimulator/Devices/$1" | grep -v grep >/dev/null; }
-booted() { xcrun simctl list devices booted -j | python3 -c 'import json,sys;[print(x["udid"]) for d in json.load(sys.stdin).get("devices",{}).values() for x in d]'; }
-available_udids() { xcrun simctl list devices -j | python3 -c 'import json,sys;[print(x["udid"]) for d in json.load(sys.stdin).get("devices",{}).values() for x in d if x.get("isAvailable", True)]'; }
+warm_ttl="${SIM_POOL_WARM_SECONDS:-300}"
+[[ "$warm_ttl" =~ ^[0-9]+$ ]] || { echo "sim-pool: invalid SIM_POOL_WARM_SECONDS: $warm_ttl" >&2; exit 2; }
 
-in_use() {
-  local n=0 s u
-  for s in "$state"/slot-*; do live "$s" && n=$((n + 1)); done
-  for u in $(booted); do owned "$u" || ! busy "$u" || n=$((n + 1)); done
-  echo "$n"
+# Mutable process state cleaned up by EXIT trap
+slot=""
+udid=""
+holding_mutex=0
+hold_sleep_pid=""
+watch_pid=""
+cleaning=0
+
+# --- Primitives ---
+
+# Zero-fork file read into variable $2.
+read_val() {
+  local _val=""
+  [[ -r "$1" ]] && { IFS= read -r _val < "$1"; } 2>/dev/null || true
+  printf -v "$2" '%s' "$_val"
+}
+
+live() {
+  local p=""
+  read_val "$1/pid" p
+  [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null
+}
+
+owned() {
+  local s u=""
+  for s in "$state"/slot-*; do
+    [[ -d "$s" ]] || continue
+    read_val "$s/udid" u
+    [[ "$u" == "$1" ]] && live "$s" && return 0
+  done
+  return 1
+}
+
+in_pool() {
+  [[ "$seen_udids" == *$'\n'"$1"$'\n'* ]]
+}
+
+# Returns 0 if $1 is a pool sim with a fresh (non-expired) warm timestamp.
+is_warm_fresh() {
+  in_pool "$1" || return 1
+  local stamp="$state/warm-$1" ts="" exp="" now
+  [[ -f "$stamp" ]] || return 1
+  IFS=' ' read -r ts exp < "$stamp" 2>/dev/null || true
+  [[ "$exp" =~ ^[0-9]+$ ]] || return 1
+  now="$(date +%s)"
+  (( now < exp ))
+}
+
+booted_udids() {
+  xcrun simctl list devices booted -j | jq -r '.devices[][] | .udid'
+}
+
+available_udids() {
+  xcrun simctl list devices -j | jq -r '.devices[][] | select(.isAvailable != false) | .udid'
+}
+
+# Check if UDID $1 is referenced by a live host process (given a pre-captured ps table in $2).
+is_busy_in_ps() {
+  awk -v me="$$" -v u="$1" -v dev="CoreSimulator/Devices/$1" '
+    $1 != me && index($0, u) && !index($0, dev) && $0 !~ /(^|[\/[:space:]])sim-pool[[:space:]]+(release|_reap)([[:space:]]|$)/ { found=1; exit }
+    END { exit !found }
+  ' <<< "$2"
+}
+
+# --- Lifecycle & Cleanup ---
+
+unlock_mutex() {
+  if (( holding_mutex )); then
+    rm -f "$state/mutex/pid" 2>/dev/null || true
+    rmdir "$state/mutex" 2>/dev/null || true
+    holding_mutex=0
+  fi
+}
+
+ensure_reaper() {
+  (( warm_ttl > 0 )) || return 0
+  local rpid=""
+  read_val "$state/reaper.pid" rpid
+  if [[ "$rpid" =~ ^[0-9]+$ ]] && kill -0 "$rpid" 2>/dev/null; then
+    return 0
+  fi
+  SIM_POOL_FILE="$pool_file" SIM_POOL_WARM_SECONDS="$warm_ttl" \
+    nohup /bin/bash "$self" _reap </dev/null >/dev/null 2>&1 &
+}
+
+wipe() { # wipe <udid> [--shutdown]: uninstall user apps in parallel, reset keychain, keep warm or shut down
+  local u="$1" force_shutdown=0 booted apps_json a pids=()
+  [[ "${2:-}" == "--shutdown" ]] && force_shutdown=1
+  booted="$(booted_udids 2>/dev/null || true)"
+  if [[ $'\n'"$booted"$'\n' == *$'\n'"$u"$'\n'* ]]; then
+    apps_json="$(xcrun simctl listapps "$u" 2>/dev/null | plutil -convert json -o - -- - 2>/dev/null || true)"
+    if [[ -n "$apps_json" ]]; then
+      while IFS= read -r a; do
+        [[ -n "$a" ]] || continue
+        (
+          xcrun simctl terminate "$u" "$a" 2>/dev/null || true
+          xcrun simctl uninstall "$u" "$a" 2>/dev/null || true
+        ) &
+        pids+=("$!")
+      done < <(jq -r 'to_entries[] | select(.value.ApplicationType == "User") | .key' <<< "$apps_json" 2>/dev/null || true)
+      if (( ${#pids[@]} > 0 )); then
+        wait "${pids[@]}" 2>/dev/null || true
+      fi
+    fi
+    xcrun simctl keychain "$u" reset 2>/dev/null || true
+    if (( ! force_shutdown && warm_ttl > 0 )) && in_pool "$u"; then
+      local now
+      now="$(date +%s)"
+      printf '%s %s\n' "$now" "$((now + warm_ttl))" > "$state/warm-$u"
+      ensure_reaper
+      return 0
+    fi
+  fi
+  rm -f "$state/warm-$u" 2>/dev/null || true
+  xcrun simctl shutdown "$u" 2>/dev/null || true
+}
+
+cleanup() {
+  (( cleaning )) && return 0
+  cleaning=1
+  trap '' INT TERM HUP
+  if [[ -n "$hold_sleep_pid" ]]; then
+    kill "$hold_sleep_pid" 2>/dev/null || true
+    wait "$hold_sleep_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$watch_pid" ]]; then
+    kill "$watch_pid" 2>/dev/null || true
+    wait "$watch_pid" 2>/dev/null || true
+  fi
+  unlock_mutex
+  rm -rf "$state/.stage.$$" 2>/dev/null || true
+  if [[ -n "$slot" ]]; then
+    local force=""
+    [[ -f "$slot/shutdown" ]] && force="--shutdown"
+    [[ -n "$udid" ]] && { wipe "$udid" $force || true; }
+    rm -rf "$slot" 2>/dev/null || true
+  fi
+}
+
+sweep() { # sweep [--all] [booted_list] [ps_table]
+  local sweep_all=0
+  if [[ "${1:-}" == "--all" ]]; then
+    sweep_all=1
+    shift
+  fi
+  local booted="${1:-$(booted_udids)}" ps_table="${2:-}" u pids=()
+  if (( sweep_all )); then
+    rm -f "$state"/warm-* 2>/dev/null || true
+    local rpid=""
+    read_val "$state/reaper.pid" rpid
+    [[ "$rpid" =~ ^[0-9]+$ ]] && kill "$rpid" 2>/dev/null || true
+    rm -f "$state/reaper.pid" 2>/dev/null || true
+  fi
+  [[ -n "$booted" ]] || return 0
+  while IFS= read -r u; do
+    [[ -n "$u" ]] || continue
+    owned "$u" && continue
+    if (( ! sweep_all )) && is_warm_fresh "$u"; then
+      continue
+    fi
+    [[ -n "$ps_table" ]] || ps_table="$(ps -axo pid=,command= 2>/dev/null || true)"
+    is_busy_in_ps "$u" "$ps_table" && continue
+    rm -f "$state/warm-$u" 2>/dev/null || true
+    echo "sim-pool: shutting down leftover $u" >&2
+    (xcrun simctl shutdown "$u" 2>/dev/null || true) &
+    pids+=("$!")
+  done <<< "$booted"
+  if (( ${#pids[@]} > 0 )); then
+    wait "${pids[@]}" 2>/dev/null || true
+  fi
 }
 
 doctor() {
-  local quiet=0
+  local quiet=0 avail missing=() u
   [[ "${1:-}" == "--quiet" ]] && quiet=1
-  local avail missing=() u
   avail="$(available_udids)"
   for u in "${pool[@]}"; do
-    if ! printf '%s\n' "$avail" | grep -Fxq "$u"; then
+    if [[ $'\n'"$avail"$'\n' != *$'\n'"$u"$'\n'* ]]; then
       missing+=("$u")
     fi
   done
@@ -67,122 +242,316 @@ doctor() {
   return 0
 }
 
-sweep() {
-  local u
-  for u in $(booted); do
-    owned "$u" || busy "$u" || { echo "sim-pool: shutting down leftover $u" >&2; xcrun simctl shutdown "$u" || true; }
-  done
-}
+# Sets global slot, udid, and cached_booted/cached_ps for start().
+cached_booted=""
+cached_ps=""
 
-wipe() { # wipe <udid>: uninstall user apps, reset keychain, shut down
-  local u="$1" a apps_json
-  if booted | grep -Fxq "$u"; then
-    apps_json="$(xcrun simctl listapps "$u" 2>/dev/null | plutil -convert json -o - -- - 2>/dev/null || true)"
-    if [[ -n "$apps_json" ]]; then
-      for a in $(printf '%s' "$apps_json" | python3 -c 'import json,sys;[print(k) for k,v in json.load(sys.stdin).items() if v.get("ApplicationType")=="User"]' 2>/dev/null || true); do
-        xcrun simctl terminate "$u" "$a" 2>/dev/null || true
-        xcrun simctl uninstall "$u" "$a" || true
-      done
-    fi
-    xcrun simctl keychain "$u" reset || true
-  fi
-  xcrun simctl shutdown "$u" 2>/dev/null || true
-}
+acquire() {
+  local waited_ms=0 next_report_ms=0 delay_ms=250
+  local booted ps_table ext_busy s u i live_count in_use_count mtime now pass
+  local stale_slots stale_udids pids staging what_summary
 
-acquire() { # sets slot, udid; holds the global mutex only while choosing
-  local waited=0 i s mtime now
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM HUP
+
   while :; do
+    # Snapshot booted sims outside the mutex so we never hold the global lock during simctl/ps.
+    booted="$(booted_udids)"
+    ps_table=""
+    ext_busy=$'\n'
+
     if mkdir "$state/mutex" 2>/dev/null; then
-      local stale_slots=() stale_udids=()
+      holding_mutex=1
+      printf '%s\n' "$$" > "$state/mutex/pid"
+
+      # 1. Reclaim dead slots (claim under mutex, wipe outside mutex).
+      stale_slots=()
+      stale_udids=()
       for s in "$state"/slot-*; do
         if [[ -d "$s" ]] && ! live "$s"; then
-          echo $$ >"$s/pid"
+          printf '%s\n' "$$" > "$s/pid"
           stale_slots+=("$s")
-          stale_udids+=("$(cat "$s/udid" 2>/dev/null || true)")
+          u=""
+          read_val "$s/udid" u
+          stale_udids+=("$u")
         fi
       done
       if (( ${#stale_slots[@]} > 0 )); then
-        rmdir "$state/mutex" 2>/dev/null || true
-        local idx
-        for ((idx = 0; idx < ${#stale_slots[@]}; idx++)); do
-          [[ -n "${stale_udids[idx]}" ]] && { wipe "${stale_udids[idx]}" || true; }
-          rm -rf "${stale_slots[idx]}"
+        unlock_mutex
+        pids=()
+        for ((i = 0; i < ${#stale_slots[@]}; i++)); do
+          (
+            [[ -n "${stale_udids[i]}" ]] && { wipe "${stale_udids[i]}" --shutdown || true; }
+            rm -rf "${stale_slots[i]}"
+          ) &
+          pids+=("$!")
         done
+        wait "${pids[@]}" 2>/dev/null || true
         continue
       fi
-      if (( $(in_use) < cap )); then
-        for ((i = 1; i <= cap; i++)); do
-          s="$state/slot-$i"
-          if mkdir "$s" 2>/dev/null; then
-            echo $$ >"$s/pid"
-            echo "${pool[i-1]}" >"$s/udid"
-            echo "${SIM_POOL_WHO:-$(basename "$PWD")}: $*" >"$s/what"
-            slot="$s"; udid="${pool[i-1]}"
-            rmdir "$state/mutex" 2>/dev/null || true
-            return 0
+
+      # 2. Count live slots + externally busy booted sims.
+      live_count=0
+      for s in "$state"/slot-*; do
+        [[ -d "$s" ]] && live "$s" && live_count=$((live_count + 1))
+      done
+
+      in_use_count="$live_count"
+      if [[ -n "$booted" ]]; then
+        while IFS= read -r u; do
+          [[ -n "$u" ]] || continue
+          owned "$u" && continue
+          [[ -n "$ps_table" ]] || ps_table="$(ps -axo pid=,command= 2>/dev/null || true)"
+          if is_busy_in_ps "$u" "$ps_table"; then
+            in_use_count=$((in_use_count + 1))
+            ext_busy+="$u"$'\n'
           fi
+        done <<< "$booted"
+      fi
+
+      # 3. Pick a free pool sim (prefer already-booted warm sim first for 0ms boot) and publish atomically.
+      if (( in_use_count < cap )); then
+        for pass in warm any; do
+          for ((i = 1; i <= ${#pool[@]}; i++)); do
+            s="$state/slot-$i"
+            u="${pool[i-1]}"
+            [[ ! -d "$s" ]] || continue
+            [[ "$ext_busy" != *$'\n'"$u"$'\n'* ]] || continue
+            if [[ "$pass" == "warm" ]] && [[ $'\n'"$booted"$'\n' != *$'\n'"$u"$'\n'* ]]; then
+              continue
+            fi
+            staging="$state/.stage.$$"
+            rm -rf "$staging"
+            mkdir "$staging"
+            printf '%s\n' "$$" > "$staging/pid"
+            printf '%s\n' "$u" > "$staging/udid"
+            printf '%s\n' "${SIM_POOL_WHO:-$(basename "$PWD")}: $*" > "$staging/what"
+            mv "$staging" "$s"
+            rm -f "$state/warm-$u" 2>/dev/null || true
+            slot="$s"
+            udid="$u"
+            cached_booted="$booted"
+            cached_ps="$ps_table"
+            unlock_mutex
+            return 0
+          done
         done
       fi
-      rmdir "$state/mutex" 2>/dev/null || true
+
+      unlock_mutex
     else
+      # Break mutex atomically if holder is dead (>5s old) or stale (>120s old).
       mtime="$(stat -f %m "$state/mutex" 2>/dev/null || echo 0)"
       now="$(date +%s)"
-      if (( mtime > 0 && mtime < now - 120 )); then
-        rmdir "$state/mutex" 2>/dev/null || true
+      if (( mtime > 0 )) && { (( now - mtime >= 120 )) || { (( now - mtime >= 5 )) && ! live "$state/mutex"; }; }; then
+        if mv "$state/mutex" "$state/.dead-mutex.$$" 2>/dev/null; then
+          rm -rf "$state/.dead-mutex.$$" 2>/dev/null || true
+        fi
+        continue
       fi
     fi
-    (( waited % 30 == 0 )) && echo "sim-pool: all $cap slots busy, waiting ($(cat "$state"/slot-*/what 2>/dev/null | paste -sd ';' -))" >&2
-    sleep 2; waited=$((waited + 2))
+
+    if (( waited_ms >= next_report_ms )); then
+      what_summary=""
+      for s in "$state"/slot-*; do
+        [[ -d "$s" ]] || continue
+        u=""
+        read_val "$s/what" u
+        [[ -n "$u" ]] && what_summary+="${what_summary:+; }$u"
+      done
+      echo "sim-pool: all $cap slots busy, waiting ($what_summary)" >&2
+      next_report_ms=$((waited_ms + 30000))
+    fi
+
+    case "$delay_ms" in
+      250)  sleep 0.25; waited_ms=$((waited_ms + 250));  delay_ms=500 ;;
+      500)  sleep 0.5;  waited_ms=$((waited_ms + 500));  delay_ms=1000 ;;
+      *)    sleep 1;    waited_ms=$((waited_ms + 1000)) ;;
+    esac
   done
 }
 
-start() { # after acquire: clear leftovers, boot the slot's sim
-  trap 'wipe "$udid" || true; rm -rf "$slot"' EXIT
-  trap 'exit 130' INT TERM
-  sweep
-  simslim boot "$udid" >/dev/null
-  echo "sim-pool: slot $(basename "$slot") -> $udid" >&2
+start() {
+  [[ -n "$cached_booted" ]] && sweep "$cached_booted" "$cached_ps"
+  if [[ $'\n'"$cached_booted"$'\n' == *$'\n'"$udid"$'\n'* ]]; then
+    echo "sim-pool: slot $(basename "$slot") -> $udid (warm)" >&2
+  else
+    simslim boot "$udid" >/dev/null
+    echo "sim-pool: slot $(basename "$slot") -> $udid" >&2
+  fi
+  if [[ "${SIM_POOL_SLIM_WATCH:-0}" == "1" ]] && command -v simslim >/dev/null 2>&1; then
+    if [[ -f "$profile_file" ]]; then
+      simslim watch --profile "$profile_file" >/dev/null 2>&1 &
+    else
+      simslim watch >/dev/null 2>&1 &
+    fi
+    watch_pid=$!
+  fi
 }
+
+# --- Commands ---
 
 case "${1:-}" in
   run)
-    shift; [[ "${1:-}" == "--" ]] && shift; (( $# )) || { echo "usage: sim-pool run -- <cmd...>" >&2; exit 2; }
+    shift
+    [[ "${1:-}" == "--" ]] && shift
+    (( $# )) || { echo "usage: sim-pool run -- <cmd...>" >&2; exit 2; }
     doctor --quiet
-    acquire "$@"; start
-    SIM_UDID="$udid" "$@" ;;
+    acquire "$@"
+    start
+    SIM_UDID="$udid" "$@"
+    ;;
   hold)
     mins="${2:-60}"
+    [[ "$mins" =~ ^[1-9][0-9]*$ ]] || { echo "sim-pool: hold minutes must be a positive integer, got: $mins" >&2; exit 2; }
     doctor --quiet
-    acquire "hold ${mins}m"; start
+    acquire "hold ${mins}m"
+    start
     echo "SIM_UDID=$udid"
-    sleep $((mins * 60)) & wait $! ;;
+    sleep $((mins * 60)) &
+    hold_sleep_pid=$!
+    wait "$hold_sleep_pid"
+    ;;
   release)
-    u="${2:?udid}"
+    u="${2:-}"
+    [[ -n "$u" ]] || { echo "usage: sim-pool release <udid> [--shutdown]" >&2; exit 2; }
+    force_shutdown=0
+    [[ "${3:-}" == "--shutdown" ]] && force_shutdown=1
     pids=()
     for s in "$state"/slot-*; do
-      if [[ "$(cat "$s/udid" 2>/dev/null || true)" == "$u" ]] && live "$s"; then
-        p="$(cat "$s/pid" 2>/dev/null || true)"
+      [[ -d "$s" ]] || continue
+      su=""
+      read_val "$s/udid" su
+      [[ "$su" == "$u" ]] || continue
+      if live "$s"; then
+        (( force_shutdown )) && : > "$s/shutdown"
+        p=""
+        read_val "$s/pid" p
         if [[ -n "$p" ]]; then
           kill "$p" 2>/dev/null || true
           pids+=("$p")
         fi
+      else
+        wipe "$u" --shutdown || true
+        rm -rf "$s" 2>/dev/null || true
       fi
     done
     if (( ${#pids[@]} > 0 )); then
       for p in "${pids[@]}"; do
         tries=0
-        while kill -0 "$p" 2>/dev/null && (( tries < 100 )); do
-          sleep 0.2
+        while kill -0 "$p" 2>/dev/null && (( tries < 400 )); do
+          sleep 0.05
           tries=$((tries + 1))
         done
+        if kill -0 "$p" 2>/dev/null; then
+          echo "sim-pool: timed out waiting for holder pid $p ($u) to exit" >&2
+          exit 1
+        fi
       done
-    fi ;;
-  doctor) doctor ;;
-  sweep) sweep ;;
+    elif (( force_shutdown )); then
+      rm -f "$state/warm-$u" 2>/dev/null || true
+      xcrun simctl shutdown "$u" 2>/dev/null || true
+    fi
+    ;;
+  doctor)
+    doctor
+    ;;
+  sweep)
+    shift
+    sweep "${1:-}"
+    ;;
+  clean)
+    xcrun simctl delete unavailable 2>/dev/null || true
+    if command -v simslim >/dev/null 2>&1; then
+      for u in "${pool[@]}"; do
+        simslim disk-clean "$u" --confirm --preserve-boot-state 2>/dev/null || true
+      done
+    fi
+    echo "sim-pool: cleaned unavailable devices and pool simulator caches"
+    ;;
+  _reap)
+    printf '%s\n' "$$" > "$state/reaper.pid"
+    trap 'rm -f "$state/reaper.pid" 2>/dev/null || true' EXIT
+    while :; do
+      now="$(date +%s)"
+      next_wait=0
+      found=0
+      for f in "$state"/warm-*; do
+        [[ -f "$f" ]] || continue
+        found=1
+        u="${f##*/warm-}"
+        ts=""; exp=""
+        IFS=' ' read -r ts exp < "$f" 2>/dev/null || true
+        if [[ ! "$exp" =~ ^[0-9]+$ ]]; then
+          rm -f "$f" 2>/dev/null || true
+          continue
+        fi
+        rem=$(( exp - now ))
+        if (( rem <= 0 )); then
+          if ! owned "$u"; then
+            ps_table="$(ps -axo pid=,command= 2>/dev/null || true)"
+            if ! is_busy_in_ps "$u" "$ps_table"; then
+              xcrun simctl shutdown "$u" 2>/dev/null || true
+            fi
+          fi
+          rm -f "$f" 2>/dev/null || true
+        elif (( next_wait == 0 || rem < next_wait )); then
+          next_wait="$rem"
+        fi
+      done
+      (( found )) || break
+      (( next_wait > 0 )) || next_wait=1
+      (( next_wait > 5 )) && next_wait=5
+      sleep "$next_wait"
+    done
+    ;;
   status)
-    for s in "$state"/slot-*; do [[ -d "$s" ]] && echo "$(basename "$s") $(cat "$s/udid") pid $(cat "$s/pid") $(live "$s" && echo live || echo stale): $(cat "$s/what")"; done
-    for u in $(booted); do owned "$u" || { busy "$u" && echo "busy outside pool: $u" || echo "leftover: $u"; }; done
-    echo "in use $(in_use)/$cap; booted: $(booted | paste -sd ' ' -)"
-    memory_pressure | tail -1 ;;
-  *) sed -n 2,12p "$0"; exit 2 ;;
+    live_count=0
+    for s in "$state"/slot-*; do
+      [[ -d "$s" ]] || continue
+      su=""; sp=""; sw=""
+      read_val "$s/udid" su
+      read_val "$s/pid" sp
+      read_val "$s/what" sw
+      [[ -n "$su" || -n "$sp" ]] || continue
+      if live "$s"; then
+        st="live"
+        live_count=$((live_count + 1))
+      else
+        st="stale"
+      fi
+      echo "$(basename "$s") $su pid $sp $st: $sw"
+    done
+    booted="$(booted_udids)"
+    ps_table=""
+    ext_busy_count=0
+    booted_line=""
+    now="$(date +%s)"
+    if [[ -n "$booted" ]]; then
+      while IFS= read -r u; do
+        [[ -n "$u" ]] || continue
+        booted_line+="${booted_line:+ }$u"
+        owned "$u" && continue
+        if is_warm_fresh "$u"; then
+          ts=""; exp=""
+          IFS=' ' read -r ts exp < "$state/warm-$u" 2>/dev/null || true
+          echo "warm: $u (idle $((now - ts))s / $((exp - ts))s)"
+          continue
+        fi
+        [[ -n "$ps_table" ]] || ps_table="$(ps -axo pid=,command= 2>/dev/null || true)"
+        if is_busy_in_ps "$u" "$ps_table"; then
+          echo "busy outside pool: $u"
+          ext_busy_count=$((ext_busy_count + 1))
+        else
+          echo "leftover: $u"
+        fi
+      done <<< "$booted"
+    fi
+    echo "in use $((live_count + ext_busy_count))/$cap; booted: $booted_line"
+    memory_pressure | tail -1
+    ;;
+  *)
+    sed -n 2,13p "$0"
+    exit 2
+    ;;
 esac

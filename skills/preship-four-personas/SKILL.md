@@ -31,7 +31,7 @@ python3 "$HOME/.agents/skills/human-writing/lint.py" <copy-file> --strong
 1. **CUSTOMER** — Be the exact buyer. Flag confusion, irrelevance, claims you would doubt, and what would make you leave. Check that the promise matches what the product actually does.
 2. **COMPETITOR** — Work for the strongest rival. Flag weak spots, easy attacks, copyable positioning, and lines that sound like every other AI or productivity app.
 3. **SKEPTIC (copy & claims)** — Every claim needs proof. Flag vague, exaggerated, or unsupported statements; missing privacy, terms, renewal, or price disclosures in the copy; numbers or testimonials with no source.
-4. **CONVERSION** — Top to bottom. Flag every place someone must stop, think, search for context, or guess the next click (CTA clarity, value-to-price gap, pricing-to-checkout or TestFlight flow clarity).
+4. **CONVERSION** — Top to bottom. Flag every place someone must stop, think, search for context, or guess the next click: any CTA whose action isn't clear in 3 seconds, any price without billing cadence, any value-to-price gap, or any unclear checkout/TestFlight handoff.
 
 ## Output
 
@@ -43,7 +43,7 @@ python3 "$HOME/.agents/skills/human-writing/lint.py" <copy-file> --strong
 
 - **Severity:** `Blocker` (can't trust / can't act / missing legal or price proof) · `Major` (real friction or weak claim) · `Nit` (polish).
 - **Evidence required:** `file:line`, an exact quoted line from pasted copy, a local command + its output (e.g., `lint.py`), or a screenshot path. No invented metrics.
-3. **Top 5 changes only** (combined across all four passes). Exact where + what + why. Not a full rewrite.
+3. **Top 5 changes only** (combined across all four passes — capping at 5 forces prioritization instead of dumping a rewrite wishlist the author will ignore). Exact where + what + why. Not a full rewrite.
 4. **Not run:** any check you could not run, and why.
 
 ## Done when

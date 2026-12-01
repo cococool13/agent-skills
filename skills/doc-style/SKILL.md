@@ -7,9 +7,9 @@ description: "Format, cut, and check readable documents (briefs, reports, memos,
 Every document goes through five steps, in this order. A document that still looks machine-made after styling skipped the first two.
 
 1. **Cut.** Delete what the reader does not need and keep every fact: 30 to 50 percent of a padded narrative, 10 to 30 of a fact-dense reference.
-2. **Write plain.** Replace stock phrases with specific sentences.
-3. **Structure.** Few headings, one idea per paragraph, tables only for tabular data.
-4. **Style.** Build it in the Long Read look: EB Garamond, black text, oxblood `#7B2D26` on links only, hairline tables, no fills, 1.25 in side margins.
+2. **Write plain.** Replace stock phrases with specific sentences — stock phrases signal boilerplate and make readers skim past real facts.
+3. **Structure.** Max one heading per 2–4 paragraphs (no single-sentence orphan sections), one idea per paragraph, tables only for tabular data — heading-heavy docs fragment a narrative into a slide deck.
+4. **Style.** Build it in the Long Read look: EB Garamond, black text, oxblood `#7B2D26` on links only, hairline tables, no fills, 1.25 in side margins — zero fills and one accent keep attention on typography and hierarchy instead of decorative boxes.
 5. **Check.** Run `check_doc.py` on the finished file and fix every error before handing it over.
 
 ## References to load

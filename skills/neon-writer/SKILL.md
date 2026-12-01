@@ -31,7 +31,7 @@ The host agent owns facts, structure, and code. Gemini 4 Neon owns the words a u
    python3 "$HOME/.agents/skills/neon-writer/scripts/check_neon_output.py" output.txt --max-chars 160
    ```
    (Omit `--max-chars` if no character cap applies.)
-4. **Verify facts only.** Check names, numbers, prices, features, limits, legal text, and any `[missing: ...]` markers. Fix wrong facts or send back once with the correction. Don't restyle Neon's wording.
+4. **Verify facts only.** Check names, numbers, prices, features, limits, legal text, and any `[missing: ...]` markers. Fix wrong facts or send back once with the correction. Never restyle Neon's wording — Neon's voice and rhythm are the reason for routing there, and host-agent rewrites reintroduce generic model phrasing.
 5. **Deliver.** Use the text. When showing it, state whether it came from Neon or the host-agent fallback.
 
 ## If a live Neon call fails

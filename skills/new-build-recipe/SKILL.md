@@ -21,16 +21,16 @@ Read `~/.agents/design-refs/DESIGN-PREFS.md` ("Tools, skills, and when"). Cohen'
 
 - Pick the mood, then query Stacks (`suggest_for_task`, `get_board_for_project` if present, `suggest_pack_for_task`, `search_design`).
 - Pull real UI flows/screens via `mobbin-design` (Inspo when connected; `refero-design` secondary).
-- Draft one canvas before code (Paper when connected; otherwise Stitch, Figma `use_figma`, `tesseract-design`, or `canvas`).
+- Draft one canvas before writing application code, picking the first available tool in order: `Paper` → `Stitch` → Figma `use_figma` → `tesseract-design` → `canvas` (visualizing layout first catches hierarchy mistakes in minutes instead of after wiring state).
 - Use `hallmark` for a new site/page, `web-designer` for redesigning an existing site, or `app-designer` for iPhone.
 - **Exit criteria:** Mood, reference links/screens, and one canvas artifact chosen and approved before writing application code.
 
 ## 3. Build
 
 - Use `be-delusional` when scoping ambitious targets before implementation.
-- Build incrementally against the chosen design refs; name new project folders in Title Case under `~/Projects/`.
+- Build one vertical slice at a time against the approved canvas and verify it live before starting the next; name new project folders in Title Case under `~/Projects/`.
 - Before committing, run `unslop` on UI surfaces, `code-review` on the diff, project tests/linters, and live UI verification via `agent-browsing` (Ardia) or the built-in browser pane.
-- **Exit criteria:** Core user flows work end to end in a real browser/device, tests and linters pass, and UI polish + diff review are clean.
+- **Exit criteria:** Core user flows work end to end in a real browser/device, all project tests and linters pass, and `unslop` + `code-review` report zero blocker/major findings.
 
 ## 4. Add guardrails
 

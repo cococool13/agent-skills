@@ -17,7 +17,7 @@ Classify each package as original personal, source-managed install, Codex system
 
 For every package, check frontmatter, folder/name agreement, description length (140–220 chars, single-line), local context pointers, stale tool/path assumptions, body size (<= 500 lines), and trigger overlap.
 
-For original personal skills, also verify invocation mode (`disable-model-invocation` + `agents/openai.yaml` on side-effect skills), branch boundaries, completion criteria, progressive disclosure, and positive steering.
+For original personal skills, also verify invocation mode (`disable-model-invocation` + `agents/openai.yaml` on side-effect skills), branch boundaries, completion criteria, progressive disclosure, positive steering, and behavioral craft per [skill-authoring.md](references/skill-authoring.md): explicit decision trees, *why* on non-obvious rules, strict bounds with zero soft hedges, every line earning its place, and one focused aspect/mode per skill.
 
 ## 3. Change the smallest useful surface
 

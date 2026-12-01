@@ -23,7 +23,7 @@ A model picks the choice that suits the widest reader. A person picks for one re
 3. **Cut first.** Delete before you rewrite. Every sentence must give the reader something they lack. Cut closers that repeat, run-ups, section intros that announce, hedges added "to be safe", and a first or last paragraph that only frames. For long documents, pair with `doc-style`.
 4. **State the point.** For each tell in [tells.md](tells.md), rewrite the sentence around its main point. Don't patch phrase by phrase. Strong tells (S): act on one sighting. Weak tells (W): act only when two or more show up in the same passage.
 5. **Write plain** (next section) and apply channel rules from [references/channels.md](references/channels.md) when targeting email, DM, X, doc, app, ad, research, or prompt copy.
-6. **Check.** Run the linter on anything over a few lines, then the self-check below. Read it aloud once.
+6. **Check.** Run the linter on any draft over 3 lines, then the self-check below. Read it aloud once.
    ```bash
    python3 "$HOME/.agents/skills/human-writing/lint.py" draft.txt --channel email
    ```
@@ -40,13 +40,13 @@ A model picks the choice that suits the widest reader. A person picks for one re
 - Let length follow content. Don't engineer rhythm. If three sentences in a row run the same length, merge or reorder them. Don't add fragments.
 - Not STE: contractions stay, headings use sentence case.
 
-Punctuation: no em or en dashes, no ` -- `, few semicolons, no exclamation points, straight quotes, a colon only before a list or example. Don't swap each dash for a comma. Rewrite the sentence or end it. Text made only of commas, periods, and even sentences is a tell now too.
+Punctuation: zero em or en dashes, zero ` -- `, at most one semicolon per 500 words, zero exclamation points, straight quotes, a colon only before a list or example — dashes and stacked semicolons are high-frequency model pacing crutches. Don't swap each dash for a comma. Rewrite the sentence or end it. Text made only of commas, periods, and even sentences is a tell now too.
 
 ## Voice
 - With a sample or profile, match its sentence length, punctuation, and openers. The sample beats this skill's lists.
 - Cohen: contractions, his fillers ("also", "I think", "that being said"), run-ons, and light typos are his. Don't polish him. Never add typos or "mistakes" to sound human.
 - No sample: match the kind of text. Personal writing keeps the writer's opinions and asides. Reference and technical text stays neutral. Don't add opinions or reactions the writer didn't have.
-- Casual chat from a person is usually human already. Leave it unless two unrelated tells appear or it has chatbot residue.
+- Leave casual human chat untouched unless two unrelated tells appear or chatbot residue is present — over-editing short human messages makes them sound synthetic.
 
 ## Output
 Editing supplied text: show the edited version, then the five biggest changes. No tells found: return it unchanged and say so. Long files: edit prose only. Leave code, data, front matter, and link targets alone.

@@ -19,7 +19,7 @@ This skill is for reading and research. Interactive tasks on a website (search f
 | 6 | `treg` skill / MCP | One-off specialty paid APIs: SEO, social, company/contact enrichment, finance | Pay-per-call; check cost first |
 
 ## Rules
-- Escalate only when the cheaper tool fails or cannot do the task.
+- Escalate only when the cheaper tool fails, returns empty/blocked results, or cannot cover the source type — never jump straight to paid APIs because free tools fail fast and preserve monthly credits.
 - **Parallel cost guard:** default to `lite` or `base`. Use `pro` or `ultra` only when Cohen explicitly asks (`--confirm-expensive`).
 - **Missing keys:** if `EXA_API_KEY` or `PARALLEL_API_KEY` is missing, say so and stop; never search for or read key files. Use steps 1, 2, and 5 instead.
 - **Firecrawl out of credits:** do not retry with other parameters. Fall back to step 2 and include the billing line Firecrawl returned.
