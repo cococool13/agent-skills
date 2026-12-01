@@ -8,10 +8,10 @@ Ground UI work in real iOS, Android, web app, and website references from Mobbin
 
 ## Rules
 
-- **Brief first:** Before searching, lock target, audience, platform, primary goal, tone, constraints, and which layers you need (`screens`, `flows`, `sections`). Ask only if missing details would materially change the design.
-- **Tight searches:** Combine layers (`search_screens`, `search_flows`, `search_sections`) with 2–4 precise queries; stay well inside the ~60 req/min limit and stop at 3–6 strong hits.
-- **One dominant direction:** Never average conflicting references into a safe middle. Pick one primary direction and borrow only narrow secondary details.
-- **Traceable choices:** Every major layout, token, and interaction decision must cite a Mobbin reference, the user's brief, or a named craft reference.
+- **Brief first:** Lock target, audience, platform, primary goal, tone, constraints, and needed layers (`screens`, `flows`, `sections`) before searching — broad queries burn rate-limit budget and return mismatched patterns. Ask only when platform, primary flow, or tone is missing and cannot be read from the repo or `DESIGN-PREFS.md`.
+- **Tight searches:** Combine layers (`search_screens`, `search_flows`, `search_sections`) across 2–4 queries max, stop at 3–6 strong hits, and never exceed 15 req/min (~60 req/min API ceiling) or paginate past 6 hits.
+- **One dominant direction:** Never average conflicting references into a safe middle — blending incompatible systems strips hierarchy and produces generic UI. Pick one primary direction and borrow at most 1–2 narrow secondary details.
+- **Traceable choices:** Every major layout, token, and interaction decision must cite a Mobbin reference, the user's brief, or a named craft reference — this prevents silent drift back to generic model defaults.
 
 ## Mandatory output (`DIRECTION.md`)
 

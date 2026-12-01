@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "description": "Positive and near-miss negative routing test cases covering all 28 personal skills in cococool13/agent-skills.",
+  "description": "Positive and near-miss negative routing test cases covering all 29 personal skills in cococool13/agent-skills.",
   "cases": [
     {
       "prompt": "Open Stripe's dashboard in a browser and export this month's invoice CSV.",
@@ -126,6 +126,11 @@
       "prompt": "Check that Stripe, RevenueCat, PostHog, and App Store Connect agree on our Pro annual price.",
       "expected": "stack-check",
       "not_expected": ["app-upgrade", "website-upgrade"]
+    },
+    {
+      "prompt": "Strip unnecessary labels, subtitles, decorative icons, and redundant buttons from this SwiftUI settings screen.",
+      "expected": "subtract",
+      "not_expected": ["human-writing", "mobbin-design"]
     },
     {
       "prompt": "/tv-debloat inspect my Android TV over ADB and remove ad bloatware with an undo snapshot.",
