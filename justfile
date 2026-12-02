@@ -1,11 +1,15 @@
 # CI contract. Agents, the pre-push hook and `ship` all run `just check`.
 # Kit: .ci/ (vendored from agent-config ci/; `just ci-drift` shows drift).
-# `gate` is scripts/check.sh, the same script the public skills-ci workflow runs on GitHub.
+# `gate` is scripts/check.sh.
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Everything, in parallel.
 check:
-    .ci/bin/ci-par gate hook-selftests ship-tests library-tests gitleaks
+    .ci/bin/ci-par gate hook-selftests ship-tests library-tests ty gitleaks
+
+# Python type check via Astral ty (baselined in ty-baseline.json).
+ty:
+    ty check --output-format concise
 
 # Changed files since origin/main plus uncommitted work; skips the minute-long suites.
 check-fast:
@@ -51,3 +55,14 @@ gitleaks-full:
 
 ci-drift:
     .ci/bin/ci-sync --check .
+
+# Copy the 8 shared upgrade-skill helpers from app-upgrade to mac-app-upgrade and website-upgrade.
+sync-upgrade-kit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for f in scripts/parse_invocation.py scripts/fingerprint_run.py scripts/validate_findings.py scripts/validate_skill.py scripts/test_fingerprint_run.py scripts/test_upgrade_kit.py references/evidence.schema.json references/00-run-contract.md; do
+      for s in mac-app-upgrade website-upgrade; do
+        cp "skills/app-upgrade/$f" "skills/$s/$f"
+      done
+    done
+    echo "synced 8 shared upgrade helpers to mac-app-upgrade and website-upgrade"

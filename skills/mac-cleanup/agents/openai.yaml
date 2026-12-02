@@ -1,0 +1,6 @@
+interface:
+  display_name: "Mac Cleanup"
+  short_description: "Audit, reclaim disk space, simplify files, and verify Mac health"
+  default_prompt: "Use $mac-cleanup to run a read-only audit of ~/Projects, ~/, ~/Library, $TMPDIR, LaunchAgents, and broken symlinks, then propose an ambitious cleanup and organization plan for approval."
+policy:
+  allow_implicit_invocation: false

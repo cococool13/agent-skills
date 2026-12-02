@@ -1,6 +1,6 @@
 ---
 name: new-build-recipe
-description: "Use when starting a new product or app build from scratch, or rebuilding one in a new repo: study a reference, pick design refs, build, add guardrails."
+description: "Use when starting a new product or app from scratch, or rebuilding one in a new repo: study a reference, pick design refs, build, add guardrails. Not for upgrading an existing repo (repo-upgrade)."
 ---
 
 # New build recipe
@@ -9,38 +9,39 @@ Four phases, in order. Read the project's `AGENTS.md` first if one exists; it wi
 
 ## 1. Study the reference (only when there is one)
 
-Skip this phase when the build has no existing product to learn from.
+Skip when the build has no existing product to learn from.
 
-- Use the `reverse-engineer-anything` skill (REA MCP).
-- Legal scope: websites, public docs, and network traffic of software Cohen is licensed to use. Decompile native binaries only where the license allows it.
-- Find the 10 complaints that show up most in reviews and forums for this product and its closest rivals, and quote the users with a link to each source. Use `web-research-routing` to pick the tool.
-- Output: a short findings note in the repo (`brief/findings.md`) with features, flows, data shapes, and those complaints. Not copied code or assets.
+- Use `reverse-engineer-anything` (REA MCP) within legal scope (websites, public docs, network traffic of licensed software; decompile native binaries only where the license allows).
+- Find the top 10 user complaints in reviews and forums for this product and its closest rivals, quoting users with source links (`web-research-routing` to pick the search tool).
+- **Exit criteria:** `brief/findings.md` committed in the repo with features, flows, data shapes, and sourced complaints — zero copied code or assets.
 
 ## 2. Pick design references
 
-Read `~/.agents/design-refs/DESIGN-PREFS.md`, section "Tools, skills, and when", and use it as a map. Cohen's dislikes and the chosen mood win over a skill default.
+Read `~/.agents/design-refs/DESIGN-PREFS.md` ("Tools, skills, and when"). Cohen's dislikes and the chosen mood win over skill defaults.
 
-- Pick the mood, then call Stacks `suggest_for_task` once, `get_board_for_project` when a board exists, then `suggest_pack_for_task` and `search_design`.
-- Use `refero-design` for real app screens and flows. Use Inspo when that MCP is connected.
-- One canvas before code: Paper when it is connected. Otherwise use the tool that section names for this deliverable (Stitch, Figma `use_figma`, `tesseract-design`, or `canvas`).
-- Then `hallmark` for a new site or page. `web-designer` for a redesign of an existing site. `app-designer` for iPhone. Hallmark stays off an existing design unless the prompt says `/hallmark redesign`.
+- Pick the mood, then query Stacks (`suggest_for_task`, `get_board_for_project` if present, `suggest_pack_for_task`, `search_design`).
+- Pull real UI flows/screens via `mobbin-design` (Inspo when connected; `refero-design` secondary).
+- Draft one canvas before writing application code, picking the first available tool in order: `Paper` → `Stitch` → Figma `use_figma` → `tesseract-design` → `canvas` (visualizing layout first catches hierarchy mistakes in minutes instead of after wiring state).
+- Use `hallmark` for a new site/page, `web-designer` for redesigning an existing site, or `app-designer` for iPhone.
+- **Exit criteria:** Mood, reference links/screens, and one canvas artifact chosen and approved before writing application code.
 
 ## 3. Build
 
-- In Claude Code, run `/pstack:poteto-mode`. In Cursor, run `/poteto-mode`.
-- Codex and Grok have no pstack. Follow these four phases directly; for the pre-commit cleanup pass, use the `code-review` skill, then the project's tests and linters.
-- Claude Code has no `cursor-team-kit`. When poteto-mode asks for `/deslop` before a commit, run the built-in `/simplify` instead. When it asks for `control-cli` or `control-ui`, use the `run` skill or the built-in browser pane.
-- Product rules still apply: Cloudflare hosting, paid web/Mac access through Stripe via the shared `~/Projects/licensing` Worker (test mode until Cohen goes live), project names in Title Case under `~/Projects/`.
+- Use `be-delusional` when scoping ambitious targets before implementation.
+- Build one vertical slice at a time against the approved canvas and verify it live before starting the next; name new project folders in Title Case under `~/Projects/`.
+- Before committing, run `unslop` on UI surfaces, `code-review` on the diff, project tests/linters, and live UI verification via `agent-browsing` (Ardia) or the built-in browser pane.
+- **Exit criteria:** Core user flows work end to end in a real browser/device, all project tests and linters pass, and `unslop` + `code-review` report zero blocker/major findings.
 
 ## 4. Add guardrails
 
-Copy the shared hook setup from an existing repo, for example `~/Projects/Candor`:
+Sync the shared CI kit, initialize gitleaks allowlists, and install local hooks:
 
 ```bash
-cp ~/Projects/Candor/lefthook.yml ~/Projects/Candor/biome.json .
+~/.agents/ci/bin/ci-sync .
+bash ~/.agents/skills/gitleaks-preflight/scripts/init-config.sh .
 lefthook install
 ```
 
-- `lefthook.yml` covers Swift (swiftformat, swiftlint) and JS/TS (biome) by file glob, plus gitleaks. Remove the jobs for languages the repo does not use.
-- Keep `"linter": { "rules": { "preset": "recommended" } }` in `biome.json`.
-- Done when `lefthook run pre-commit` passes on the first commit.
+- Create a minimal `AGENTS.md` (commands, stack, deploy target, test gate, key constraints).
+- Configure `lefthook.yml` for the repo's languages (e.g., Swift `swiftformat`/`swiftlint`, JS/TS `oxlint`/`biome`), plus `gitleaks` pre-commit and `.ci/bin/ci-pre-push` on pre-push.
+- **Exit criteria:** `.gitleaks.toml`, `AGENTS.md`, and `lefthook.yml` are committed, and `just check` + `lefthook run pre-commit` pass on the first commit.

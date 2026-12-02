@@ -19,24 +19,49 @@ CLEAN = {'ok': True, 'summary': 'test clean'}
 class GitFixture(unittest.TestCase):
     """Disposable repo with an isolated Git config."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._tpl_tmp = tempfile.TemporaryDirectory()
+        tpl_root = Path(cls._tpl_tmp.name)
+        cls._tpl_repo = tpl_root / 'repo'
+        cls._tpl_repo.mkdir()
+        def tgit(*args):
+            subprocess.run(['git', '-C', str(cls._tpl_repo), *args], check=True,
+                           capture_output=True, text=True)
+        tgit('init', '-b', 'main')
+        tgit('config', 'user.name', 'Ship Test')
+        tgit('config', 'user.email', 'ship@example.invalid')
+        tgit('config', 'commit.gpgsign', 'false')
+        tgit('config', 'core.hooksPath', str(tpl_root / 'no-hooks'))
+        tgit('config', 'core.excludesFile', str(tpl_root / 'no-ignore'))
+        (cls._tpl_repo / 'a.txt').write_text('one\n')
+        tgit('add', 'a.txt')
+        tgit('commit', '-m', 'initial')
+        cls._tpl_head = subprocess.run(
+            ['git', '-C', str(cls._tpl_repo), 'rev-parse', 'HEAD'],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        cls._tpl_remote = tpl_root / 'remote.git'
+        subprocess.run(['git', 'init', '--bare', '-b', 'main', str(cls._tpl_remote)],
+                       check=True, capture_output=True)
+        subprocess.run(['git', '-C', str(cls._tpl_repo), 'push', '-q', str(cls._tpl_remote), 'main:refs/heads/main'],
+                       check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tpl_tmp.cleanup()
+        super().tearDownClass()
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.repo = self.root / 'repo'
-        self.repo.mkdir()
-        self.git('init', '-b', 'main')
-        self.git('config', 'user.name', 'Ship Test')
-        self.git('config', 'user.email', 'ship@example.invalid')
-        self.git('config', 'commit.gpgsign', 'false')
-        self.git('config', 'core.hooksPath', str(self.root / 'no-hooks'))
-        self.git('config', 'core.excludesFile', str(self.root / 'no-ignore'))
+        shutil.copytree(self._tpl_repo, self.repo)
         recent = patch.object(ship, 'RECENT_SECONDS', 0)
         recent.start()
         self.addCleanup(recent.stop)
-        (self.repo / 'a.txt').write_text('one\n')
-        self.git('add', 'a.txt')
-        self.git('commit', '-m', 'initial')
 
     def git(self, *args):
         return subprocess.run(['git', '-C', str(self.repo), *args], check=True,
@@ -44,17 +69,29 @@ class GitFixture(unittest.TestCase):
 
     def remote(self):
         remote = self.root / 'remote.git'
-        subprocess.run(['git', 'init', '--bare', '-b', 'main', str(remote)], check=True, capture_output=True)
-        self.git('remote', 'add', 'origin', str(remote))
-        self.git('push', '-u', 'origin', 'main')
+        shutil.copytree(self._tpl_remote, remote)
+        subprocess.run(['git', '--git-dir', str(remote), 'config', 'core.hooksPath', 'hooks'],
+                       check=True, capture_output=True)
+        with (self.repo / '.git' / 'config').open('a', encoding='utf-8') as fh:
+            fh.write(
+                f'[remote "origin"]\n'
+                f'\turl = {remote}\n'
+                f'\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+                f'[branch "main"]\n'
+                f'\tremote = origin\n'
+                f'\tmerge = refs/heads/main\n'
+            )
+        ref = self.repo / '.git' / 'refs' / 'remotes' / 'origin' / 'main'
+        ref.parent.mkdir(parents=True, exist_ok=True)
+        ref.write_text(self._tpl_head + '\n')
         return remote
 
     def upstream_commit(self, remote, name='up.txt', text='upstream\n'):
         clone = self.root / 'clone'
         if not clone.exists():
-            subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True)
+            subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True, capture_output=True)
             for args in (['config', 'user.email', 'o@example.invalid'], ['config', 'user.name', 'O']):
-                subprocess.run(['git', '-C', str(clone), *args], check=True)
+                subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
         (clone / name).write_text(text)
         for args in (['add', name], ['commit', '-q', '-m', f'upstream {name}'], ['push', '-q']):
             subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
@@ -115,6 +152,18 @@ class ShipTests(GitFixture):
         code, payload, _ = self.main('--skip-fetch')
         self.assertEqual(payload['check_candidates'], [
             'pnpm run typecheck', 'pnpm run lint', 'pnpm run test:ci', 'pnpm run build'])
+
+    def test_check_discovery_multi_stack(self):
+        (self.repo / 'justfile').write_text('check *args:\n\techo ok\n')
+        (self.repo / 'pyproject.toml').write_text('[project]\nname = "x"\n')
+        (self.repo / 'Cargo.toml').write_text('[package]\nname = "x"\n')
+        (self.repo / 'go.mod').write_text('module example.com/x\n')
+        (self.repo / 'Package.swift').write_text('// swift-tools-version: 6.0\n')
+        (self.repo / 'Makefile').write_text('lint:\n\techo ok\ntest:\n\techo ok\n')
+        code, payload, _ = self.main('--skip-fetch')
+        self.assertEqual(payload['check_candidates'], [
+            'just check', 'python3 -m pytest -q', 'cargo clippy --all-targets', 'cargo test',
+            'go vet ./...', 'go test ./...', 'swift test', 'make lint', 'make test'])
 
     def test_check_failure_stops_before_scan_commit_or_push(self):
         remote = self.remote()
@@ -297,6 +346,7 @@ class ShipTests(GitFixture):
             '_archive/old.txt', 'app.ts', '.env.example', '.env.sample', 'app/.env.local.example',
             'app/.env.production.local.example',
             'node_modules/pkg/index.js', '.next/cache/x',
+            'worktrees/tmp/x', '.wrangler/state/x', 'dist/bundle.js',
         ]
         for name in names:
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -304,7 +354,10 @@ class ShipTests(GitFixture):
         (self.repo / 'big.bin').write_bytes(b'x' * (ship.MAX_UNTRACKED + 1))
         buckets = ship.inspect(self.repo)['buckets']
         self.assertEqual(sorted(buckets['secret']), ['.dev.vars', '.env.local', '.env.production', '.envrc', 'keys/id_rsa'])
-        self.assertEqual(sorted(buckets['noise']), ['.next/cache/x', 'big.bin', 'debug.log', 'node_modules/pkg/index.js'])
+        self.assertEqual(sorted(buckets['noise']), [
+            '.next/cache/x', '.wrangler/state/x', 'big.bin', 'debug.log',
+            'dist/bundle.js', 'node_modules/pkg/index.js', 'worktrees/tmp/x',
+        ])
         self.assertEqual(buckets['archive'], ['_archive/old.txt'])
         self.assertEqual(sorted(buckets['commit']), [
             '.env.example', '.env.sample', 'app.ts', 'app/.env.local.example', 'app/.env.production.local.example',
@@ -626,7 +679,8 @@ class ShipTests(GitFixture):
         self.git('worktree', 'add', '-b', 'dirty-branch', str(dirty))
         self.git('worktree', 'add', '-b', 'unique-branch', str(unique))
         (dirty / 'a.txt').write_text('local edit\n')
-        subprocess.run(['git', '-C', str(unique), 'commit', '--allow-empty', '-m', 'only here'], check=True)
+        subprocess.run(['git', '-C', str(unique), 'commit', '--allow-empty', '-m', 'only here'],
+                       check=True, capture_output=True)
         code, payload, _ = self.main('--apply', '--cleanup-report')
         self.assertEqual(code, 0, payload)
         self.assertTrue(dirty.exists())
@@ -693,6 +747,19 @@ class ScanTests(unittest.TestCase):
     def test_missing_scanner_blocks(self):
         with patch.object(ship.shutil, 'which', return_value=None):
             self.assertFalse(ship.scan(Path('/unused'), 'origin')['ok'])
+
+    def test_clean_exit_with_a_logged_error_blocks(self):
+        err = '10:36AM ERR error="stderr is not empty"\n10:36AM INF no leaks found\n'
+        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
+             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', err)):
+            result = ship.scan(Path('/unused'), 'origin')
+        self.assertFalse(result['ok'])
+        self.assertIn('reported an error', result['summary'])
+
+    def test_clean_exit_with_only_info_logs_passes(self):
+        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
+             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '10:36AM INF no leaks found\n')):
+            self.assertTrue(ship.scan(Path('/unused'), 'origin')['ok'])
 
     def test_scanner_output_is_not_exposed(self):
         with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \

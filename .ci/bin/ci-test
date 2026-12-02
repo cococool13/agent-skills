@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// ci-test <vitest|node|bun> [--dir pkg] [--full] [--shards N] [--files <glob>]... [--exclude <glob>]... [-- runner args...]
+// ci-test <vitest|node|bun> [--dir pkg] [--full] [--shards N] [--files <glob>]... [--exclude <glob>]... [--diff-root <path>]... [-- runner args...]
 //
 // Runs a repo's unit tests the fast way:
 // 1. Diff-only on PRs. When CI_BASE is set (ci-check sets it for any commit not
@@ -17,18 +17,23 @@
 // --dir runs from a package subdirectory (worker/, server/): its node_modules,
 // its config; --files globs are relative to it.
 // --exclude drops files from that list (globs relative to --dir).
-// --files defaults to every tracked JS/TS *.test.* / *.spec.* outside e2e/ and node_modules.
+// --files defaults to every tracked or new (untracked, not ignored) JS/TS *.test.* / *.spec.*
+// outside e2e/ and node_modules.
+// --diff-root adds a path outside --dir (relative to the repo root) to the diff, for tests
+// that import or read shared code or data there (../../fixtures). Repeatable; the env var
+// CI_TEST_DIFF_ROOTS (space-separated) adds the same for every call. Without it, a --dir run
+// only sees changes inside its own package.
 // Runner args after `--` go to every shard (e.g. -- --import tsx).
 import { $ } from "bun";
 import { builtinModules } from "node:module";
 import { cpus, tmpdir } from "node:os";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 
 const argv = process.argv.slice(2);
 const runner = argv.shift();
 if (!runner || !["vitest", "node", "bun"].includes(runner)) {
-  console.error("usage: ci-test <vitest|node|bun> [--dir pkg] [--full] [--shards N] [--files glob]... [--exclude glob]... [-- args]");
+  console.error("usage: ci-test <vitest|node|bun> [--dir pkg] [--full] [--shards N] [--files glob]... [--exclude glob]... [--diff-root path]... [-- args]");
   process.exit(2);
 }
 let shardsWanted = 0;
@@ -36,6 +41,7 @@ let dir = ".";
 let full = false;
 const globs: string[] = [];
 const excludes: string[] = [];
+const diffRoots: string[] = (process.env.CI_TEST_DIFF_ROOTS ?? "").split(/\s+/).filter(Boolean);
 let extra: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === "--shards") shardsWanted = Number(argv[++i]);
@@ -43,6 +49,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (argv[i] === "--full") full = true;
   else if (argv[i] === "--files") globs.push(argv[++i]);
   else if (argv[i] === "--exclude") excludes.push(argv[++i]);
+  else if (argv[i] === "--diff-root") diffRoots.push(argv[++i]);
   else if (argv[i] === "--") { extra = argv.slice(i + 1); break; }
   else { console.error(`ci-test: unknown option ${argv[i]}`); process.exit(2); }
 }
@@ -56,7 +63,7 @@ const pathspecs = globs.length ? globs.map((g) => `:(glob)${g}`) : [
 ];
 for (const g of excludes) pathspecs.push(`:(exclude,glob)${g}`);
 const testExt = /\.(test|spec)\.[cm]?[jt]sx?$/; // the default list skips *.test.sh and the like
-let files = (await $`git ls-files -- ${pathspecs}`.text()).split("\n")
+let files = (await $`git ls-files --cached --others --exclude-standard -- ${pathspecs}`.text()).split("\n")
   .filter((f) => f && existsSync(f) && (globs.length > 0 || testExt.test(f)));
 const all = files.length;
 
@@ -134,17 +141,86 @@ function affected(changed: Set<string>): string[] | "ALL" {
 const base = process.env.CI_BASE;
 if (base && full) console.log("ci-test: --full; running every test");
 if (base && !full) {
-  const out = await $`git diff --name-only ${base} -- . && git diff --name-only HEAD -- . && git ls-files --others --exclude-standard`.text();
+  const roots = [".", ...diffRoots.map((r) => `:(top)${r}`)];
+  // git diff prints repo-root paths; --full-name makes ls-files match.
+  const out = await $`git diff --name-only ${base} -- ${roots} && git diff --name-only HEAD -- ${roots} && git ls-files --full-name --others --exclude-standard -- ${roots}`.text();
   const changed = new Set(out.split("\n").filter(Boolean).map((f) => resolve(root, f)));
   const pick = affected(changed);
   if (pick !== "ALL") {
     files = pick;
-    console.log(`ci-test: diff from ${base.slice(0, 9)} reaches ${files.length} of ${all} test files`);
+    console.log(`ci-test: diff from ${base.slice(0, 9)} reaches ${files.length} of ${all} test files${files.length ? "" : " (skipped)"}`);
     if (!files.length) process.exit(0);
   }
 }
 
-// ---------- 2. fill the cores by recorded time ----------
+// ---------- 2. content-addressed test cache ----------
+function findLocalBin(name: string): string[] {
+  let cur = cwd;
+  while (true) {
+    const candidate = join(cur, "node_modules", ".bin", name);
+    if (existsSync(candidate)) return [candidate];
+    if (cur === root || cur === dirname(cur)) break;
+    cur = dirname(cur);
+  }
+  return ["npx", "--no-install", name];
+}
+const vitestCmd = runner === "vitest" ? findLocalBin("vitest") : [];
+const testCacheDir = join(process.env.XDG_CACHE_HOME ?? join(process.env.HOME!, ".cache"), "ci", "stage-cache", "test");
+let testCacheKey = "";
+if (process.env.CI_FORCE !== "1" && process.env.CI_NO_CACHE !== "1") {
+  try {
+    const h = new Bun.CryptoHasher("sha256");
+    h.update(`ci-test-v1\0${runner}\0${dir}\0${extra.join("\0")}\0${[...files].sort().join("\0")}\0`);
+    if (runner === "bun") h.update(`bun:${Bun.version}\0`);
+    else if (runner === "node") h.update(`node:${Bun.spawnSync(["node", "--version"]).stdout.toString().trim()}\0`);
+    else if (vitestCmd.length === 1) {
+      const st = statSync(vitestCmd[0]);
+      h.update(`vitest:${vitestCmd[0]}:${st.size}:${st.mtimeMs}\0`);
+    }
+    const scopeRoots = [dir === "." ? "." : dir, ...diffRoots];
+    const ls = Bun.spawnSync(["git", "-C", root, "ls-files", "-s", "-z", "--", ...scopeRoots]).stdout.toString().split("\0");
+    const dirty = new Set(Bun.spawnSync(["git", "-C", root, "diff", "--name-only", "-z", "--", ...scopeRoots]).stdout.toString().split("\0").filter(Boolean));
+    const untracked = Bun.spawnSync(["git", "-C", root, "ls-files", "-z", "--others", "--exclude-standard", "--", ...scopeRoots]).stdout.toString().split("\0").filter(Boolean);
+    const tracked = new Map<string, string>();
+    for (const rec of ls) {
+      if (!rec) continue;
+      const tab = rec.indexOf("\t");
+      if (tab < 0) continue;
+      tracked.set(rec.slice(tab + 1), rec.slice(0, tab));
+    }
+    for (const p of Array.from(new Set([...tracked.keys(), ...untracked])).sort()) {
+      if (tracked.has(p) && !dirty.has(p)) {
+        h.update(`T\0${p}\0${tracked.get(p)}\0`);
+      } else {
+        const full = join(root, p);
+        if (existsSync(full)) {
+          h.update(`F\0${p}\0`);
+          h.update(readFileSync(full));
+          h.update("\0");
+        } else {
+          h.update(`D\0${p}\0`);
+        }
+      }
+    }
+    for (const cfg of ["package.json", "package-lock.json", "pnpm-lock.yaml", "bun.lock", "bun.lockb"]) {
+      const full = join(root, cfg);
+      if (existsSync(full)) {
+        h.update(`R\0${cfg}\0`);
+        h.update(readFileSync(full));
+        h.update("\0");
+      }
+    }
+    testCacheKey = h.digest("hex");
+    if (existsSync(join(testCacheDir, testCacheKey))) {
+      console.log(`ci-skip: cached (${files.length} files, inputs unchanged)`);
+      process.exit(0);
+    }
+  } catch {
+    testCacheKey = "";
+  }
+}
+
+// ---------- 3. fill the cores by recorded time ----------
 const slug = (await $`git remote get-url origin`.nothrow().text()).trim()
   .replace(/.*github\.com[:/]/, "").replace(/\.git$/, "").replace("/", "__") || root.split("/").pop()!;
 const pkgKey = dir === "." ? "" : `${dir.replace(/[^A-Za-z0-9._-]/g, "_")}-`;
@@ -169,8 +245,7 @@ if (runner === "vitest") {
   // longest-recorded-first (its results cache). Several vitest processes measured slower.
   const tmp = mkdtempSync(join(tmpdir(), "ci-test-"));
   const json = join(tmp, "vitest.json");
-  // --no-install: the repo's pinned vitest or nothing, never a cached or downloaded one.
-  const r = await run(["npx", "--no-install", "vitest", "run", "--reporter=default", "--reporter=json",
+  const r = await run([...vitestCmd, "run", "--reporter=default", "--reporter=json",
     `--outputFile.json=${json}`, ...extra, ...queue]);
   if (existsSync(json)) {
     for (const t of JSON.parse(readFileSync(json, "utf8")).testResults ?? []) {
@@ -208,10 +283,15 @@ mkdirSync(dirname(store), { recursive: true });
 const latest = existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : {};
 const tmpStore = `${store}.${process.pid}`;
 writeFileSync(tmpStore, JSON.stringify({ ...latest, ...measured }));
-await $`mv ${tmpStore} ${store}`;
+renameSync(tmpStore, store);
 const slowest = Object.entries(measured).sort((a, b) => b[1] - a[1]).slice(0, 3)
   .map(([f, t]) => `${f} ${t.toFixed(1)}s`).join(", ");
 console.log(`ci-test: ${files.length} files, ${lanes} lane(s), ${wall.toFixed(1)}s wall; slowest: ${slowest}`);
-if (failures.length) console.log(`ci-test: FAILED ${failures.join(" ")}`);
+if (failures.length) {
+  console.log(`ci-test: FAILED ${failures.join(" ")}`);
+} else if (testCacheKey) {
+  mkdirSync(testCacheDir, { recursive: true });
+  writeFileSync(join(testCacheDir, testCacheKey), `ok ${new Date().toISOString()}\n`);
+}
 const failed = failures.length;
 process.exit(failed ? 1 : 0);

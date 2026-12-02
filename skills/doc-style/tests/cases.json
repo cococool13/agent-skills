@@ -1,0 +1,337 @@
+[
+ {
+  "name": "d1 after passes",
+  "file": "d1-after.md",
+  "original": "d1-before.md",
+  "check": [],
+  "pass": true
+ },
+ {
+  "name": "d1 before is flagged",
+  "file": "d1-before.md",
+  "check": [],
+  "errors": [
+   "meta-line"
+  ],
+  "pass": false
+ },
+ {
+  "name": "d2 after passes",
+  "file": "d2-after.md",
+  "original": "d2-before.md",
+  "check": [],
+  "pass": true
+ },
+ {
+  "name": "d2 before is flagged",
+  "file": "d2-before.md",
+  "check": [],
+  "errors": [
+   "banned-phrase",
+   "bold-lead",
+   "exclamation",
+   "meta-line",
+   "subtitle"
+  ],
+  "pass": false
+ },
+ {
+  "name": "d3 after passes",
+  "file": "d3-after.md",
+  "original": "d3-before.md",
+  "check": [],
+  "pass": true
+ },
+ {
+  "name": "d3 before is flagged",
+  "file": "d3-before.md",
+  "check": [],
+  "errors": [
+   "em-dash"
+  ],
+  "pass": false
+ },
+ {
+  "name": "d4 after passes",
+  "file": "d4-after.md",
+  "original": "d4-before.md",
+  "check": [],
+  "pass": true
+ },
+ {
+  "name": "d4 before is flagged",
+  "file": "d4-before.md",
+  "check": [],
+  "errors": [
+   "bold-lead",
+   "em-dash"
+  ],
+  "pass": false
+ },
+ {
+  "name": "d5 after passes",
+  "file": "d5-after.md",
+  "original": "d5-before.md",
+  "check": [],
+  "pass": true
+ },
+ {
+  "name": "d5 before is flagged (and a bullet straight under a heading is not a subtitle)",
+  "file": "d5-before.md",
+  "check": [],
+  "errors": [
+   "bold-lead",
+   "em-dash"
+  ],
+  "pass": false,
+  "no_findings": [
+   "subtitle"
+  ]
+ },
+ {
+  "name": "d6 after passes",
+  "file": "d6-after.md",
+  "original": "d6-before.md",
+  "check": [],
+  "pass": true
+ },
+ {
+  "name": "d6 before is flagged",
+  "file": "d6-before.md",
+  "check": [],
+  "errors": [
+   "bold-lead"
+  ],
+  "pass": false
+ },
+ {
+  "name": "d7 after passes",
+  "file": "d7-after.md",
+  "original": "d7-before.md",
+  "check": [
+   "--brand"
+  ],
+  "pass": true
+ },
+ {
+  "name": "d7 before is flagged",
+  "file": "d7-before.md",
+  "check": [
+   "--brand"
+  ]
+ },
+ {
+  "name": "d8 after passes (branded)",
+  "file": "d8-after.md",
+  "original": "d8-before-branded.docx",
+  "check": [
+   "--brand"
+  ],
+  "pass": true
+ },
+ {
+  "name": "sloppy fails hard",
+  "file": "sloppy.md",
+  "build": [
+   "--no-smart"
+  ],
+  "errors": [
+   "banned-phrase",
+   "banned-word",
+   "bold-lead",
+   "em-dash",
+   "emoji",
+   "exclamation",
+   "meta-line",
+   "straight-quotes"
+  ],
+  "pass": false
+ },
+ {
+  "name": "real AI-look docx fails",
+  "file": "d2-real-ai-look.docx",
+  "errors": [
+   "banned-phrase",
+   "color",
+   "font",
+   "meta-line",
+   "numbered-heading",
+   "raw-url",
+   "rule",
+   "straight-quotes",
+   "subtitle",
+   "table-grid"
+  ],
+  "pass": false
+ },
+ {
+  "name": "false-positive guards (literal unlock/harness/elevate, checkbox glyph, email headers, citation tag, long draft sentence)",
+  "file": "guards.md",
+  "no_errors": [
+   "banned-word",
+   "emoji",
+   "subtitle",
+   "meta-line"
+  ],
+  "no_findings": [
+   "label-line",
+   "banned-word"
+  ],
+  "warns": [
+   "literal-word",
+   "checkbox"
+  ],
+  "pass": true
+ },
+ {
+  "name": "round-3 sloppy narrative fails hard",
+  "file": "round3-sloppy.docx",
+  "errors": [
+   "banned-word",
+   "banned-phrase",
+   "emoji",
+   "em-dash",
+   "exclamation",
+   "subtitle",
+   "color",
+   "straight-quotes"
+  ],
+  "pass": false
+ },
+ {
+  "name": "round-3 excerpt before is flagged",
+  "file": "round3-excerpt-before.docx",
+  "errors": [
+   "meta-line",
+   "bold-lead",
+   "numbered-heading"
+  ],
+  "pass": false
+ },
+ {
+  "name": "round-3 excerpt after passes",
+  "file": "round3-excerpt-after.docx",
+  "original": "round3-excerpt-before.docx",
+  "pass": true
+ },
+ {
+  "name": "false-positive guards 2 (Draft/From/Version first sentences, quoted short sentence under a heading, one bold term, a year in a heading, names as headings)",
+  "file": "guards-2.md",
+  "no_findings": [
+   "meta-line",
+   "subtitle",
+   "bold-lead",
+   "numbered-heading",
+   "title-case-heading"
+  ],
+  "max_errors": 0,
+  "pass": true
+ },
+ {
+  "name": "default Word file fails (theme fonts, Table Grid style, 11 pt body, justified)",
+  "file": "default-word.docx",
+  "errors": [
+   "font",
+   "table-grid",
+   "size",
+   "color",
+   "rule"
+  ],
+  "warns": [
+   "justified"
+  ],
+  "pass": false
+ },
+ {
+  "name": "oxblood on a heading and 11 pt body fail",
+  "file": "accent-heading-11pt.docx",
+  "errors": [
+   "accent",
+   "size"
+  ],
+  "pass": false
+ },
+ {
+  "name": "AI-look HTML page fails",
+  "file": "ai-look.html",
+  "errors": [
+   "font",
+   "color",
+   "table-fill",
+   "accent",
+   "table-grid",
+   "rule",
+   "nested-bullets",
+   "bold-lead",
+   "numbered-heading",
+   "raw-url",
+   "subtitle",
+   "emoji",
+   "banned-phrase",
+   "straight-quotes"
+  ],
+  "warns": [
+   "centered",
+   "stylesheet",
+   "link-text"
+  ],
+  "pass": false
+ },
+ {
+  "name": "mockup content built as .docx passes clean",
+  "file": "../proof/mockup-content.md",
+  "max_errors": 0,
+  "no_findings": [
+   "margins",
+   "measure",
+   "size",
+   "font",
+   "color"
+  ],
+  "pass": true
+ },
+ {
+  "name": "mockup content built as .html passes clean",
+  "file": "../proof/mockup-content.md",
+  "via": "html",
+  "max_errors": 0,
+  "no_findings": [
+   "font",
+   "color",
+   "table-fill",
+   "accent",
+   "table-grid"
+  ],
+  "pass": true
+ },
+ {
+  "name": "d2 after passes as .html",
+  "file": "d2-after.md",
+  "via": "html",
+  "original": "d2-before.md",
+  "pass": true
+ },
+ {
+  "name": "d4 after (table, links) passes as .html",
+  "file": "d4-after.md",
+  "via": "html",
+  "original": "d4-before.md",
+  "pass": true
+ },
+ {
+  "name": "d2 before is flagged as .html",
+  "file": "d2-before.md",
+  "via": "html",
+  "build": [
+   "--no-smart"
+  ],
+  "errors": [
+   "banned-phrase",
+   "bold-lead",
+   "exclamation",
+   "meta-line",
+   "subtitle"
+  ],
+  "pass": false
+ }
+]

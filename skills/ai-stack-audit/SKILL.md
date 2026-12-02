@@ -1,6 +1,7 @@
 ---
 name: ai-stack-audit
-description: "Use when Cohen asks to audit or improve AI agent instructions, skills, hooks, MCP setup, permissions, or cross-client configuration."
+description: "Audit or improve AI agent instructions, skills, hooks, MCP setup, or cross-client config. Do not use for single hook edits (create-hook) or routine skill syncs (maintain-skill-library)."
+context: fork
 ---
 
 # AI stack audit
@@ -25,7 +26,7 @@ and storage cleanup are separate branches, not prerequisites.
 
 ## Safe preflight
 
-1. Read shared CONTEXT.md and the closest project instructions. Preserve dirty
+1. Read shared `~/.agents/AGENTS.md` and the closest project instructions. Preserve dirty
    source changes and classify canonical, source-managed, app-owned, system,
    plugin and unknown-origin material before proposing edits.
 2. Run `scripts/run-all.sh --selftest`; stop automated script work if it fails.
@@ -78,6 +79,4 @@ scope. Link the report and changes; state checks passed, observed failures,
 unverified areas and owner actions. Update an existing latest-run link only
 after synthesis and only when its ownership is clear.
 
-The legacy full workflow and stackctl are optional audit prototypes. Never
-render an old manifest into live configuration. No model-driven audit is
-scheduled automatically.
+No model-driven audit is scheduled automatically.
