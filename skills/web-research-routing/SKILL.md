@@ -15,7 +15,7 @@ This skill is for reading and research. Interactive tasks on a website (search f
 | 2 | Host browser read as text (`agent-browsing` / Ardia, or built-in browser pane) | A JavaScript-heavy page fetch cannot read | Free |
 | 3 | Exa (`scripts/research_api.py exa-search` / `exa-similar`) | High-accuracy or semantic search, "find pages like X", search with contents | Free tier, \$10/mo credit; `EXA_API_KEY` |
 | 4 | Parallel (`scripts/research_api.py parallel-run`) | Multi-source deep research tasks, bulk extraction, FindAll lists | \$5/mo free; `PARALLEL_API_KEY` |
-| 5 | Firecrawl (MCP) | Whole-site crawls/maps, or a JS page the browser cannot read | 1,000 free credits/mo; never upgrade |
+| 5 | Firecrawl Local (free) / Firecrawl MCP | Whole-site crawls/maps, or a JS page the browser cannot read | 1,000 free credits/mo; never upgrade |
 | 6 | `treg` skill / MCP | One-off specialty paid APIs: SEO, social, company/contact enrichment, finance | Pay-per-call; check cost first |
 
 ## Rules
