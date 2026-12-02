@@ -30,11 +30,19 @@ CLAUDE_SKIP = {"code-review", "find-skills", "canvas"}
 CLAUDE_SKIP_PREFIXES = ("asc-",)
 # Claude-only entries from ~/.agents/skill-overlays (B4-7): ego-browser defers to the built-in browser pane.
 CLAUDE_OVERRIDES = {"ego-browser": HOME / ".agents/skill-overlays/ego-browser/claude"}
-VIEWS = {"claude": HOME / ".claude/skills", "cursor": HOME / ".cursor/skills"}
+VIEWS = {
+    "claude": HOME / ".claude/skills",
+    "cursor": HOME / ".cursor/skills",
+    "gemini-config": HOME / ".gemini/config/skills",
+    "gemini": HOME / ".gemini/skills",
+    "codex": HOME / ".codex/skills",
+    "opencode": HOME / ".config/opencode/skills",
+    "grok": HOME / ".grok/skills",
+}
 # App-owned links stay as the app made them (the app moves the target on update).
 APP_OWNED = (str(HOME / ".local/share/ego"),)
 # Link targets this script may prune when the skill leaves the canonical set.
-MANAGED_ROOTS = (".agents/skills", "ponytail-", "Projects/Agent Skills/skills/", "Projects/Stacks/skills/")
+MANAGED_ROOTS = (".agents/skills", "ponytail-", "src/agent-skills/skills/", "src/stacks/skills/", "src/mecca/skills/")
 # The skills folder this script lives in: the Agent Skills checkout, unless a copy is running.
 OWN_SKILLS = Path(__file__).resolve().parents[2]
 NVM = HOME / ".nvm"

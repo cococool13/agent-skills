@@ -70,6 +70,8 @@ class GitFixture(unittest.TestCase):
     def remote(self):
         remote = self.root / 'remote.git'
         shutil.copytree(self._tpl_remote, remote)
+        subprocess.run(['git', '--git-dir', str(remote), 'config', 'core.hooksPath', 'hooks'],
+                       check=True, capture_output=True)
         with (self.repo / '.git' / 'config').open('a', encoding='utf-8') as fh:
             fh.write(
                 f'[remote "origin"]\n'

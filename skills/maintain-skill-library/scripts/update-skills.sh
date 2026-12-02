@@ -17,7 +17,7 @@ NVM_NODE_BIN="${HOME}/.local/share/node-current/bin"
 export PATH="${NVM_NODE_BIN:+$NVM_NODE_BIN:}/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export DO_NOT_TRACK=1 DISABLE_TELEMETRY=1
 
-MAINTENANCE_DIR="${HOME}/Projects/Agent Skills/skills/maintain-skill-library/scripts"
+MAINTENANCE_DIR="${HOME}/src/agent-skills/skills/maintain-skill-library/scripts"
 LOCK="${HOME}/.agents/.skill-lock.json"
 LOG="${HOME}/Library/Logs/skills-update.log"
 REPORT="${HOME}/Library/Logs/skills-update/$(date +%Y-%m-%d).md"

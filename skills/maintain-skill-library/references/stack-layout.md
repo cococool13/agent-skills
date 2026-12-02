@@ -16,7 +16,7 @@ Adapt paths and schedule names to your machine. Below is how Cohen's Mac is laid
 
 ## Weekly update job
 
-Weekly (Monday 10:00): LaunchAgent `com.cococool.skills-update` runs `scripts/update-skills.sh` from `~/Projects/Agent Skills/skills/maintain-skill-library/` with `npx -y skills@latest`:
+Weekly (Monday 10:00): LaunchAgent `com.cococool.skills-update` runs `scripts/update-skills.sh` from `~/src/agent-skills/skills/maintain-skill-library/` with `npx -y skills@latest`:
 1. Diff report in `~/Library/Logs/skills-update/<date>.md`
 2. Update tracked lock entries in `~/.agents/.skill-lock.json`
 3. Conflict-checked instruction edits (`~/.agents/skill-overlays/instruction-edits.json` via `apply-instruction-overrides.py`; e.g., strips `## Initial Response` from `emil-design-eng`)
