@@ -1,6 +1,6 @@
 ---
 name: be-ambitious
-description: "Turn a task or prompt into a deeper version of itself, not a bigger one, by asking what a top professional would do, what rawest source material and tools they would use, and what external check proves it right. Use when asked to /be-ambitious or make a prompt deeper; not for expanding scope or tone polishing."
+description: "Turn a task or prompt into a deeper version of itself (expert methods, rawest sources, external verification) without expanding scope. Use for /be-ambitious."
 ---
 
 # Be ambitious
