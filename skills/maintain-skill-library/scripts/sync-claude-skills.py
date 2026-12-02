@@ -30,7 +30,15 @@ CLAUDE_SKIP = {"code-review", "find-skills", "canvas"}
 CLAUDE_SKIP_PREFIXES = ("asc-",)
 # Claude-only entries from ~/.agents/skill-overlays (B4-7): ego-browser defers to the built-in browser pane.
 CLAUDE_OVERRIDES = {"ego-browser": HOME / ".agents/skill-overlays/ego-browser/claude"}
-VIEWS = {"claude": HOME / ".claude/skills", "cursor": HOME / ".cursor/skills"}
+VIEWS = {
+    "claude": HOME / ".claude/skills",
+    "cursor": HOME / ".cursor/skills",
+    "gemini-config": HOME / ".gemini/config/skills",
+    "gemini": HOME / ".gemini/skills",
+    "codex": HOME / ".codex/skills",
+    "opencode": HOME / ".config/opencode/skills",
+    "grok": HOME / ".grok/skills",
+}
 # App-owned links stay as the app made them (the app moves the target on update).
 APP_OWNED = (str(HOME / ".local/share/ego"),)
 # Link targets this script may prune when the skill leaves the canonical set.

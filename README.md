@@ -10,11 +10,11 @@ npx skills add cococool13/agent-skills
 
 Choose the skills and agents you use. Review any example paths before running a skill. Keep personal defaults in your own `~/.agents/AGENTS.md`.
 
-## Personal skills (29)
+## Personal skills (30)
 
 | Job | Skills |
 | --- | --- |
-| Build and release | [Start a product](skills/new-build-recipe/SKILL.md), [audit a repo](skills/repo-upgrade/SKILL.md), [review a branch or PR](skills/review/SKILL.md), [ship a change](skills/ship/SKILL.md), [deploy to Cloudflare](skills/deploy-cloudflare/SKILL.md), [resolve a scanner block](skills/gitleaks-preflight/SKILL.md) |
+| Build and release | [Start a product](skills/new-build-recipe/SKILL.md), [audit a repo](skills/repo-upgrade/SKILL.md), [review a branch or PR](skills/review/SKILL.md), [ship a change](skills/ship/SKILL.md), [deploy to Cloudflare](skills/deploy-cloudflare/SKILL.md), [resolve a scanner block](skills/gitleaks-preflight/SKILL.md), [reframe for a Move 37](skills/move-37/SKILL.md) |
 | Audit and harden | [Audit an iPhone app](skills/app-upgrade/SKILL.md), [audit a Mac app](skills/mac-app-upgrade/SKILL.md), [audit a website](skills/website-upgrade/SKILL.md) |
 | iOS simulators | [Manage the simulator pool](skills/sim-pool/SKILL.md), [slim a simulator](skills/slim-sim/SKILL.md) |
 | Writing and docs | [Humanize prose](skills/human-writing/SKILL.md), [draft copy with Neon](skills/neon-writer/SKILL.md), [style a document](skills/doc-style/SKILL.md), [rewrite a prompt](skills/prompt-rewrite/SKILL.md) |

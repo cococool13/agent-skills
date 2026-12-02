@@ -146,6 +146,11 @@
       "prompt": "Audit my Cloudflare Workers landing page for SEO, accessibility, headers, and conversion leaks.",
       "expected": "website-upgrade",
       "not_expected": ["deploy-cloudflare", "launch-qa-five-personas"]
+    },
+    {
+      "prompt": "Give me a Move 37 — reframe this problem and propose an unconventional approach before coding.",
+      "expected": "move-37",
+      "not_expected": ["new-build-recipe", "prompt-rewrite"]
     }
   ]
 }

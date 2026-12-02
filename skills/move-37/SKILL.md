@@ -1,13 +1,6 @@
 ---
 name: move-37
-description: >
-  Step back from a proposed solution to the underlying problem, ban the obvious
-  high-prior answers, search across orthogonal structural axes, and filter for a
-  low-prior, high-leverage "Move 37" that beats the conventional baseline. Stops
-  for the user to choose before executing. USE WHEN: /move-37, "give me a Move
-  37", "reframe this problem", "what am I missing here", "propose unconventional
-  approaches", "don't just implement my first idea". NOT FOR: routine mechanical
-  edits, formatting, or tasks where the approach is already settled.
+description: Reframe a problem, ban obvious high-prior answers, and propose a high-leverage Move 37 before coding. Use for /move-37 or unconventional approaches; not routine mechanical edits.
 ---
 
 # Move 37
