@@ -12,7 +12,7 @@ OVERLAYS = HOME / ".agents" / "skill-overlays"
 DESCRIPTIONS = OVERLAYS / "descriptions"
 SCRIPTS = HOME / "scripts"
 GROK_SKILLS = HOME / ".grok" / "skills"
-MAINTENANCE_SOURCE = HOME / "Projects/Agent Skills/skills/maintain-skill-library"
+MAINTENANCE_SOURCE = HOME / "src/agent-skills/skills/maintain-skill-library"
 LOG: list[str] = []
 
 # Nested skill path map for description overlays named parent__child.txt

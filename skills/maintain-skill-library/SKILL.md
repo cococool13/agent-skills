@@ -21,7 +21,7 @@ For original personal skills, also verify invocation mode (`disable-model-invoca
 
 ## 3. Change the smallest useful surface
 
-- **Original personal skills**: Edit in `~/Projects/Agent Skills/skills/`, verify, then sync/update.
+- **Original personal skills**: Edit in `~/src/agent-skills/skills/`, verify, then sync/update.
 - **Source-managed installs**: Preserve upstream bodies; keep deliberate local adaptations in `~/.agents/skill-overlays/instruction-edits.json` or `overlays/descriptions/` so updates stay conflict-checked.
 - **System and plugin packages**: Report defects upstream; keep caches intact.
 - **Project-local skills**: Follow the closest `AGENTS.md` and keep project knowledge local.

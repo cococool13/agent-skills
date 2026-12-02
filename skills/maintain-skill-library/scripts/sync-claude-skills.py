@@ -34,7 +34,7 @@ VIEWS = {"claude": HOME / ".claude/skills", "cursor": HOME / ".cursor/skills"}
 # App-owned links stay as the app made them (the app moves the target on update).
 APP_OWNED = (str(HOME / ".local/share/ego"),)
 # Link targets this script may prune when the skill leaves the canonical set.
-MANAGED_ROOTS = (".agents/skills", "ponytail-", "Projects/Agent Skills/skills/", "Projects/Stacks/skills/")
+MANAGED_ROOTS = (".agents/skills", "ponytail-", "src/agent-skills/skills/", "src/stacks/skills/", "src/mecca/skills/")
 # The skills folder this script lives in: the Agent Skills checkout, unless a copy is running.
 OWN_SKILLS = Path(__file__).resolve().parents[2]
 NVM = HOME / ".nvm"
