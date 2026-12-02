@@ -151,6 +151,11 @@
       "prompt": "Give me a Move 37 — reframe this problem and propose an unconventional approach before coding.",
       "expected": "move-37",
       "not_expected": ["new-build-recipe", "prompt-rewrite"]
+    },
+    {
+      "prompt": "/be-ambitious — make this prompt deeper like a top pro would ask it, without expanding scope.",
+      "expected": "be-ambitious",
+      "not_expected": ["prompt-rewrite", "be-delusional"]
     }
   ]
 }
