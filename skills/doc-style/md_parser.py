@@ -1,8 +1,60 @@
-"""Pure-Python markdown parser and typography helpers shared by build_docx.py and build_html.py.
+"""Pure-Python markdown parser, spec loader, and typography helpers shared by build_docx.py, build_html.py, and check_doc.py.
 
 Zero third-party dependencies so build_html.py runs directly under stdlib python3 without uv/python-docx.
 """
+import json
+import os
 import re
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_spec(path=None, preset="long-read"):
+    """Load the single-source-of-truth typographic spec from spec.json, applying an optional preset."""
+    import copy
+    p = path or os.path.join(_HERE, "spec.json")
+    with open(p, encoding="utf-8") as f:
+        data = json.load(f)
+    presets = data.get("presets") or {}
+    if preset and preset in presets:
+        ov = presets[preset]
+        data = copy.deepcopy(data)
+        if "page" in ov:
+            for k, v in ov["page"].items():
+                if k == "margin_in":
+                    data["page"]["margin_in"].update(v)
+                else:
+                    data["page"][k] = v
+        if "styles" in ov:
+            for sname, svals in ov["styles"].items():
+                if sname in data["styles"]:
+                    data["styles"][sname].update(svals)
+            # Keep list & quote body sizes/leading in sync with Normal
+            nrm = data["styles"]["Normal"]
+            for derived in ("List Bullet", "List Number", "Quote"):
+                data["styles"][derived]["size_pt"] = nrm["size_pt"]
+                data["styles"][derived]["leading"] = nrm["leading"]
+        if "table" in ov:
+            for k, v in ov["table"].items():
+                if k == "cell_pad_pt":
+                    data["table"]["cell_pad_pt"].update(v)
+                else:
+                    data["table"][k] = v
+    return data
+
+
+def rel_luminance(hex_color):
+    """WCAG 2.2 relative luminance for a 6-digit hex RGB string."""
+    r, g, b = (int(hex_color[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    lin = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast_ratio(hex1, hex2="FFFFFF"):
+    """WCAG 2.2 contrast ratio between two 6-digit hex RGB colors."""
+    l1, l2 = sorted((rel_luminance(hex1), rel_luminance(hex2)), reverse=True)
+    return (l1 + 0.05) / (l2 + 0.05)
+
 
 # ---------------------------------------------------------------- typography
 NBSP = "\u00a0"
@@ -45,15 +97,39 @@ def is_numeric_cell(s):
     return bool(NUMERIC.match(s.strip())) and any(c.isdigit() for c in s)
 
 
-def table_widths(rows):
+def table_widths(rows, total=None, font_pt=None):
+    spec = load_spec()
+    if total is None:
+        total = spec["page"]["column_in"]
+    if font_pt is None:
+        font_pt = spec["table"]["size_pt"]
+    pad_in = (spec["table"]["cell_pad_pt"]["right"] + spec["table"]["cell_pad_pt"]["left"]) / 72.0
     n = len(rows[0])
-    total = 6.0
     if n == 2 and max(len(r[0]) for r in rows) <= 24:
-        return (total * 0.22, total * 0.78)  # label and value: the mockup's 22 percent
-    lens = [max(len(re.sub(r"\]\([^)]*\)", "", r[i] if i < len(r) else "")) for r in rows) for i in range(n)]
-    w = [max(8, min(l, 90)) ** 0.75 for l in lens]
-    k = total / sum(w)
-    return tuple(x * k for x in w)
+        return (total * 0.24, total * 0.76)
+
+    clean = lambda s: re.sub(r"\]\([^)]*\)", "", s).replace("[", "").replace("`", "").replace("*", "")
+    lens = [max(len(clean(r[i] if i < len(r) else "")) for r in rows) for i in range(n)]
+    # Minimum width floor so short unbroken tokens (e.g. IAD-01, 142.4, $9,400) never split mid-token
+    char_in = (font_pt * 0.60) / 72.0
+    min_w = []
+    for i in range(n):
+        max_tok = 4
+        for r in rows:
+            cell = clean(r[i] if i < len(r) else "")
+            for tok in cell.split():
+                if len(tok) <= 14:
+                    max_tok = max(max_tok, len(tok))
+        min_w.append(min(total * 0.35, max_tok * char_in + pad_in + 0.08))
+
+    if sum(min_w) >= total * 0.92:
+        scale = (total * 0.92) / sum(min_w)
+        min_w = [x * scale for x in min_w]
+
+    rem = max(0.0, total - sum(min_w))
+    raw = [max(4, min(l, 90)) ** 0.75 for l in lens]
+    rw_sum = sum(raw) or 1.0
+    return tuple(min_w[i] + rem * (raw[i] / rw_sum) for i in range(n))
 
 
 NUMBERED = r"^(\d+[.)]|\d+(\.\d+)+[.)]?)\s+(?=\S)"
@@ -67,9 +143,9 @@ def split_row(line):
 
 def parse(md):
     """Markdown to a flat list of blocks: ("h1".."h4", text), ("p", text), ("bullet", text, indent),
-    ("num", text, n), ("quote", text), ("row", [cells]). build_docx.py and build_html.py share this."""
+    ("num", text, n), ("quote", text), ("code", text), ("row", [cells])."""
     lines = md.replace("\r\n", "\n").split("\n")
-    items, para_buf, in_code = [], [], False
+    items, para_buf, code_buf, in_code = [], [], [], False
 
     def flush_para():
         nonlocal para_buf
@@ -80,15 +156,22 @@ def parse(md):
             items.append(("p", text))
             para_buf = []
 
+    def flush_code():
+        nonlocal code_buf
+        if code_buf:
+            items.append(("code", "\n".join(code_buf)))
+            code_buf = []
+
     for line in lines:
         s_ = line.strip()
         if s_.startswith("```"):
             flush_para()
+            if in_code:
+                flush_code()
             in_code = not in_code
             continue
         if in_code:
-            if s_:
-                items.append(("quote", s_))
+            code_buf.append(line.rstrip())
             continue
         if not s_:
             flush_para()
@@ -125,6 +208,8 @@ def parse(md):
             continue
         para_buf.append((s_.rstrip("\\").rstrip() if s_.endswith("\\") else s_, line.endswith("  ") or s_.endswith("\\")))
     flush_para()
+    if in_code:
+        flush_code()
     return items
 
 
