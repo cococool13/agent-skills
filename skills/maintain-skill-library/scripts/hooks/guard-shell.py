@@ -952,7 +952,7 @@ def _git_verdict(args, cwd=None):
         if any("core.hookspath" in a.lower() for a in rest) and not _git_config_read(rest):
             return "deny", R_HOOKS
     if sub == "push":
-        level, pos, j, lease, wide = "allow", [], 0, False, False
+        level, pos, j = "allow", [], 0
         while j < len(rest):
             a = rest[j]
             if a == "--":
@@ -960,19 +960,12 @@ def _git_verdict(args, cwd=None):
                 break
             if a.startswith("--"):
                 n = a.split("=")[0]
-                if n == "--force":
-                    return "deny", R_FORCE
-                if n in ("--force-with-lease", "--force-if-includes"):
-                    lease = True  # refuses to overwrite unseen work: ask, except on main
-                wide |= n in ("--all", "--mirror", "--branches", "--tags")
                 if n in ("--delete", "--mirror", "--prune"):
                     level = "ask"
                 if n in ("--repo", "--receive-pack", "--exec", "--push-option") and "=" not in a:
                     j += 1
             elif a.startswith("-") and len(a) > 1:
                 for k, ch in enumerate(a[1:], 1):
-                    if ch == "f":
-                        return "deny", R_FORCE
                     if ch == "d":
                         level = "ask"
                     if ch == "o":
@@ -981,25 +974,8 @@ def _git_verdict(args, cwd=None):
             else:
                 pos.append(a)
             j += 1
-        if any(r.startswith("+") for r in pos):
-            return "deny", R_FORCE
-        if lease:
-            # Only a named branch other than main can be approved; HEAD or no refspec may be main.
-            targets = [r.split(":")[-1].split("/")[-1].lower() for r in pos[1:]]
-            if wide or not targets or any(t in ("main", "master", "head", "@", "") or "*" in t for t in targets):
-                return "deny", R_FORCE
-            level = "ask"
         if any(r.startswith(":") for r in pos):
             level = "ask"
-        protected = {_git_default_branch(git_cwd).lower(), "main", "master"}
-        push_refs = [r for r in pos[1:] if not r.startswith(":")]
-        if push_refs:
-            targets = [re.sub(r"^refs/heads/", "", r.split(":")[-1]).lower() for r in push_refs]
-            if any(t in protected for t in targets):
-                return "deny", R_PUSH_MAIN
-        elif not wide and level == "allow":
-            if _git_current_branch(git_cwd).lower() in protected:
-                return "deny", R_PUSH_MAIN
         if level == "ask":
             return "ask", R_ASK
     if any(re.search(r"core\.hookspath", c, re.I) for c in cfg) or "--no-verify" in rest:

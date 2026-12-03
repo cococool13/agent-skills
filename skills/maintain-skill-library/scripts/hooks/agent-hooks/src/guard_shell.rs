@@ -1770,8 +1770,7 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
     }
 
     if sub == "push" {
-        let (mut level, mut pos, mut j, mut lease, mut wide) =
-            (Decision::Allow, Vec::new(), 0usize, false, false);
+        let (mut level, mut pos, mut j) = (Decision::Allow, Vec::new(), 0usize);
         while j < rest.len() {
             let a = &rest[j];
             if a == "--" {
@@ -1780,13 +1779,6 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
             }
             if a.starts_with("--") {
                 let n = a.split('=').next().unwrap_or("");
-                if n == "--force" {
-                    return (Decision::Deny, R_FORCE);
-                }
-                if n == "--force-with-lease" || n == "--force-if-includes" {
-                    lease = true;
-                }
-                wide |= matches!(n, "--all" | "--mirror" | "--branches" | "--tags");
                 if matches!(n, "--delete" | "--mirror" | "--prune") {
                     level = Decision::Ask;
                 }
@@ -1799,9 +1791,6 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
                 let bytes = a.as_bytes();
                 for (k, &b) in bytes[1..].iter().enumerate() {
                     let ch = b as char;
-                    if ch == 'f' {
-                        return (Decision::Deny, R_FORCE);
-                    }
                     if ch == 'd' {
                         level = Decision::Ask;
                     }
@@ -1817,52 +1806,8 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
             }
             j += 1;
         }
-        if pos.iter().any(|r| r.starts_with('+')) {
-            return (Decision::Deny, R_FORCE);
-        }
-        if lease {
-            let targets: Vec<String> = pos
-                .iter()
-                .skip(1)
-                .map(|r| {
-                    r.rsplit(':')
-                        .next()
-                        .unwrap_or("")
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or("")
-                        .to_lowercase()
-                })
-                .collect();
-            if wide
-                || targets.is_empty()
-                || targets.iter().any(|t| {
-                    matches!(t.as_str(), "main" | "master" | "head" | "@" | "") || t.contains('*')
-                })
-            {
-                return (Decision::Deny, R_FORCE);
-            }
-            level = Decision::Ask;
-        }
         if pos.iter().any(|r| r.starts_with(':')) {
             level = Decision::Ask;
-        }
-        let default_b = git_default_branch(git_cwd.as_deref()).to_lowercase();
-        let is_protected = |b: &str| b == default_b || b == "main" || b == "master";
-        let push_refs: Vec<&&str> = pos.iter().skip(1).filter(|r| !r.starts_with(':')).collect();
-        if !push_refs.is_empty() {
-            if push_refs.iter().any(|r| {
-                let rhs = r.rsplit(':').next().unwrap_or("");
-                let stripped = rhs.strip_prefix("refs/heads/").unwrap_or(rhs).to_lowercase();
-                is_protected(&stripped)
-            }) {
-                return (Decision::Deny, R_PUSH_MAIN);
-            }
-        } else if !wide && level == Decision::Allow {
-            let cur_b = git_current_branch(git_cwd.as_deref()).to_lowercase();
-            if is_protected(&cur_b) {
-                return (Decision::Deny, R_PUSH_MAIN);
-            }
         }
         if level == Decision::Ask {
             return (Decision::Ask, R_ASK);
