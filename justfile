@@ -5,7 +5,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Everything, in parallel.
 check:
-    .ci/bin/ci-par gate hook-selftests ship-tests library-tests ty gitleaks
+    .ci/bin/ci-par gate hook-selftests ship-tests library-tests doc-style-tests ty gitleaks
 
 # Python type check via Astral ty (baselined in ty-baseline.json).
 ty:
@@ -27,7 +27,7 @@ fix:
     @echo "fix: no formatters configured"
 
 test:
-    .ci/bin/ci-par gate hook-selftests ship-tests library-tests
+    .ci/bin/ci-par gate hook-selftests ship-tests library-tests doc-style-tests
 
 # The skills-ci gate (frontmatter, overlays, audit, guard, repo-upgrade and upgrade-skill tests).
 gate:
@@ -44,6 +44,9 @@ ship-tests:
 
 library-tests:
     python3 -m unittest discover -s skills/maintain-skill-library/scripts -p 'test_*.py'
+
+doc-style-tests:
+    python3 skills/doc-style/tests/run_tests.py
 
 # Commits this branch adds, with the repo's .gitleaks.toml.
 gitleaks:
