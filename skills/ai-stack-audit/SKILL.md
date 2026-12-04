@@ -13,7 +13,7 @@ publication, deletion, and spending keep their existing approval boundaries.
 
 ## Scope and output
 
-Use `~/Projects/_review/ai-stack-audit-YYYY-MM-DD/` in America/New_York.
+Use `~/src/_ops/review/ai-stack-audit-YYYY-MM-DD/` in America/New_York.
 Do not overwrite an existing run's artifacts; use a new suffix if needed.
 Keep a baseline, workstream findings, verification, REPORT.md, PLAN.md and the
 exact changed-file/rollback record. Read the newest prior report when useful;
