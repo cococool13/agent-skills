@@ -16,7 +16,7 @@ Read the project's `AGENTS.md` and `wrangler.jsonc`/`wrangler.toml` first — th
    python3 ~/.agents/skills/deploy-cloudflare/scripts/predeploy_check.py .
    ```
 2. Run `bash ~/.agents/skills/gitleaks-preflight/scripts/preflight.sh` — must pass before deploy.
-3. Run the project's verify/build gate (`just check`, `npm run verify:full`, `pnpm build`, etc.).
+3. Run the project's verify/build gate (`ci check`, `pnpm build`, etc.).
 4. Confirm Wrangler targets the expected account: `npx wrangler whoami`.
 5. For **Workers Static Assets only** (`assets.directory` configured), verify `.assetsignore` excludes `.env*`, `_archive/`, and `*.md`.
 
