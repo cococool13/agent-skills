@@ -9,10 +9,10 @@ Identify the target client, event, scope, and intended behavior from the request
 
 ## Canonical shared guard source & deployment
 
-On Cohen's machine, the canonical source for shared guard hooks lives in `~/Projects/Agent Skills/skills/maintain-skill-library/scripts/hooks/` (including the Rust multi-call crate `scripts/hooks/agent-hooks/` plus Python reference scripts).
+On Cohen's machine, the canonical source for shared guard hooks lives in `~/src/agent-skills/skills/maintain-skill-library/scripts/hooks/` (including the Rust multi-call crate `scripts/hooks/agent-hooks/` plus Python reference scripts).
 
 - **Installed runtime copies**: `~/.agents/hooks/` (`agent-hooks`, hard-linked as `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `session-budget.py`, `stop-check.py`), mode `500` and immutable (`chflags uchg`). Never hand-edit files in `~/.agents/hooks/`.
-- **Deployment**: Edit in the canonical repo, then run `~/Projects/Agent Skills/skills/maintain-skill-library/scripts/sync-hooks.sh`. It builds `cargo build --release`, stages hard-links, runs `test_guard.py`, `test_shared_hooks.py`, and `--selftest`, lifts `chflags nouchg`, installs to `~/.agents/hooks/`, restores `chflags uchg`, and re-verifies installed copies.
+- **Deployment**: Edit in the canonical repo, then run `~/src/agent-skills/skills/maintain-skill-library/scripts/sync-hooks.sh`. It builds `cargo build --release`, stages hard-links, runs `test_guard.py`, `test_shared_hooks.py`, and `--selftest`, lifts `chflags nouchg`, installs to `~/.agents/hooks/`, restores `chflags uchg`, and re-verifies installed copies.
 
 ## Locations and formats
 

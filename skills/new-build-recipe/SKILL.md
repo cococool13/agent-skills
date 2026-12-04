@@ -28,7 +28,7 @@ Read `~/.agents/design-refs/DESIGN-PREFS.md` ("Tools, skills, and when"). Cohen'
 ## 3. Build
 
 - Use `be-delusional` when scoping ambitious targets before implementation.
-- Build one vertical slice at a time against the approved canvas and verify it live before starting the next; name new project folders in Title Case under `~/Projects/`.
+- Build one vertical slice at a time against the approved canvas and verify it live before starting the next; create new repos in kebab-case under `~/src/<kebab-case>` via `mecca new <name>`.
 - Before committing, run `unslop` on UI surfaces, `code-review` on the diff, project tests/linters, and live UI verification via `agent-browsing` (Ardia) or the built-in browser pane.
 - **Exit criteria:** Core user flows work end to end in a real browser/device, all project tests and linters pass, and `unslop` + `code-review` report zero blocker/major findings.
 

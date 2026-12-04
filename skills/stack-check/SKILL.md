@@ -12,13 +12,13 @@ Read-only. Never create, update, refund, or publish anything. Report what disagr
 
 Name the product and which services it uses. Discover product IDs, entitlement names, and event names in order:
 1. Project `AGENTS.md` (primary source of truth).
-2. Fallback discovery if missing or incomplete: project `CLAUDE.md`, `~/Projects/_ops/REPOS.md`, `~/Projects/licensing` (for Stripe web/Mac products), and local StoreKit/RevenueCat/analytics source constants.
+2. Fallback discovery if missing or incomplete: project `CLAUDE.md`, `~/src/mecca/REPOS.md`, `~/src/licensing` (for Stripe web/Mac products), and local StoreKit/RevenueCat/analytics source constants.
 
 Never read `.env*`, `.dev.vars`, or credential files.
 
 ## 2. Inventory each service (read-only)
 
-- **Stripe MCP** (read tools only; web and Mac licensing via `~/Projects/licensing`): products, prices, payment links/checkout config, live vs test mode.
+- **Stripe MCP** (read tools only; web and Mac licensing via `~/src/licensing`): products, prices, payment links/checkout config, live vs test mode.
 - **RevenueCat MCP**: products, entitlements, offerings, packages, and store state per product.
 - **App Store Connect (`asc` CLI, read-only)**:
   - `asc apps list` (resolve app ID)
