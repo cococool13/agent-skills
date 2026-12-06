@@ -1,67 +1,45 @@
-# Visual spec (Long Read)
+# Visual spec (Long Read v2)
 
-The spec as data. It is the source for `build_docx.py`, `build_html.py`, the template, and `check_doc.py`.
+`spec.json` is the single source of truth for `build_docx.py`, `build_html.py`, `check_doc.py`, and `tests/run_tests.py`. Zero typographic constants are duplicated in Python.
 
-```yaml
-font: EB Garamond          # one family everywhere, Google Fonts, listed in Docs under "More fonts"
-page: {size: Letter, margin_in: {top: 1, bottom: 1, left: 1.25, right: 1.25}, background: white}
-measure: about 85 characters a line at 12.5 pt (6.0 in column); acceptable 65 to 90
-colors: {ink: "#141414", grey: "#58554F", hairline: "#D8D8D4", accent: "#7B2D26"}   # accent = links only
-accent_use: links only      # no coloured headings, no fills, no highlights, no gradients
-styles:                     # size pt, weight, style, gap above pt, space after pt, leading em
-  Normal:      {size: 12.5, weight: 400, italic: false, before: 0,  after: 10, leading: 1.4}
-  Title:       {size: 34,   weight: 400, italic: false, before: 0,  after: 12, leading: 1.1}
-  Heading 1:   {size: 20,   weight: 700, italic: false, before: 28, after: 8,  leading: 1.2}
-  Heading 2:   {size: 15,   weight: 700, italic: false, before: 20, after: 6,  leading: 1.2}
-  Heading 3:   {size: 13,   weight: 400, italic: true,  before: 16, after: 4,  leading: 1.2}
-  List Bullet: {size: 12.5, indent_pt: 20, hanging_pt: 15, after: 4, after_last: 14, marker: "round, EB Garamond, ink"}
-  List Number: {size: 12.5, indent_pt: 22, hanging_pt: 16, after: 4, after_last: 14, marker: decimal}
-  Quote:       {size: 12.5, italic: true, before: 14, after: 10, left_rule_pt: 1.5, rule_color: ink, indent_pt: 14}
-gaps: one-sided             # a paragraph above a block that has a gap gets 0 after, so the gap is the block's "before" alone
-kerning: on                 # pair kerning, so lines break as they do in a browser
-alignment: left             # never centred, never justified
-footer: page number, right-aligned, 10 pt grey, only when the document is 1,500 words or more
-header: none
-tables:
-  width_in: 6.0
-  rules: {top: "0.75pt ink", bottom: "0.75pt ink", between_rows: "0.5pt hairline", vertical: none}
-  fill: none
-  header: {italic: true, weight: 400}
-  first_column: {weight: 700}
-  size_pt: 12
-  leading: {header: 1.4, body: 1.35}
-  cell_padding_pt: {top: 7, bottom: 7, right: 14, left: 0}   # header cells 12 right
-  first_column_width: 22 percent in a two-column label and value table
-  space_after_pt: 18
-  numbers: right-aligned when a column is all numbers
-links: {color: accent, underline: single}
-list: {max_depth: 1, max_items: 6}
-```
+## Font roles & binary-measured traits
 
-Leading is in em, as in CSS. Word and Docs set line spacing as a multiple of EB Garamond's natural line height (1.305 em), so the multiple is leading / 1.305: 1.073 for body, 0.843 for Title, 0.92 for headings, 1.034 for table cells. In Docs, type 1.07 for body text. Heading weight is 700 because 600 cannot be set through Docs tools or a `.docx` import.
+All metrics below were measured directly from the static `.ttf` binaries (`OS/2`, `hhea`, `hmtx`, and rasterized glyph disambiguation) across a 38-font audit of openly licensed Google Fonts verified to render natively in Google Docs.
 
-Gaps are one-sided because renderers disagree about two spaced paragraphs in a row (CSS/Word/LibreOffice collapse; Docs adds). With 0 below the upper paragraph, both readings match.
+| Role | Family (OFL 1.1) | System fallback | x-height (`sxHeight/UPM`) | Natural LH (`hhea`) | `I/l` dist. | Zero core ink | Default tabular digits |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Body, lists, quotes | **IBM Plex Serif** | Georgia, Times New Roman, serif | `0.516` | `1.300` | `0.07` | `0.000` (clean) | Yes |
+| Title, H1–H3, tables, footer | **IBM Plex Sans** | -apple-system, Segoe UI, Helvetica, sans-serif | `0.516` | `1.300` | `0.35` | `0.000` (clean) | Yes |
+| Inline & fenced code | **JetBrains Mono** | ui-monospace, SFMono-Regular, Menlo, monospace | `0.550` | `1.320` | `0.31` | `0.456` (dotted) | Yes |
 
-## Why these numbers
+## Type scale & layout (`spec.json`)
 
-Side margins are 1.25 inches (6.0 inch column, ~85 characters at 12.5 pt), keeping line measure inside Butterick's 45-90 character range while printing cleanly on Letter. The checker warns outside 55 to 92.
+| Element | Font role | Size (pt) | Weight / Style | Color (contrast) | Leading (em) | Space before / after (pt) | Word/Docs multiple |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Title (`#`) | Heading | 28.0 | 700 upright | `#141414` (18.42:1) | 1.15 | 0 / 14 | `0.885` |
+| Heading 1 (`##`) | Heading | 18.0 | 700 upright | `#141414` (18.42:1) | 1.20 | 26 / 7 | `0.923` |
+| Heading 2 (`###`) | Heading | 14.5 | 700 upright | `#141414` (18.42:1) | 1.25 | 20 / 5 | `0.962` |
+| Heading 3 (`####`) | Heading | 12.0 | 700 upright | `#58554F` (7.43:1) | 1.30 | 14 / 4 | `1.000` |
+| Body (`Normal`) | Body | 11.5 | 400 upright | `#141414` (18.42:1) | 1.50 | 0 / 10 | `1.154` |
+| Lists | Body | 11.5 | 400 upright | `#141414` (18.42:1) | 1.50 | 0 / 4 (14 last) | `1.154` |
+| Quote | Body | 11.5 | 400 italic | `#141414` (18.42:1) | 1.50 | 14 / 10 (`1.5 pt` ink left rule) | `1.154` |
+| Tables | Heading | 10.0 | 700 header & col 1 | `#141414` (18.42:1) | 1.35 | 8 / 18 (`0.75 pt` outer, `0.5 pt` inner `#D8D8D4`) | `1.038` |
+| Code | Mono | 9.5 | 400 upright | `#141414` (18.42:1) | 1.45 | 12 / 12 (`1.5 pt` `#D8D8D4` left rule, no ligatures) | `1.098` |
+| Footer (>=1,500 words) | Heading | 9.5 | 400 upright | `#58554F` (7.43:1) | 1.30 | Right-aligned page number | `1.000` |
 
-## Typography the builders handle
+## Decision table & evidence sources
 
-`build_docx.py` and `build_html.py` apply these by default (`--no-smart` disables them), and `check_doc.py` verifies them:
-
-- Curly quotes and apostrophes (3+ straight marks is an error in a typeset doc).
-- En dash for number ranges (`30–45`, not `30-45`). Never a spaced hyphen as a dash.
-- Ellipsis character (`…`), never three dots.
-- Non-breaking space between a number and its unit (`12.5 pt`, `9:00 AM`, `8 GB`), between a month and a day, and after `Week`, `Section`, `Step`, `Table`, `Figure`, `No.`, `Version`.
-- No double spaces after a period.
-- Right-aligned numeric table columns.
-- Heading numbers stripped (`--keep-numbers` preserves them).
-- Real numbered lists and EB Garamond bullets (not Symbol).
-
-## Title block and furniture
-
-- Title starts the first page. No cover page, no logo block, no byline under it.
-- Page number in the footer only for documents of 1,500+ words.
-- No running header, no watermark.
-- Hairline table rules only, no fills, 6.0 inch width, italic header row.
+| Decision | Value | Evidence / Source |
+| --- | --- | --- |
+| Body x-height (`0.516`, `5.93 pt` at `11.5 pt`) | +18.7% larger x-height than v1 EB Garamond (`0.400`, `5.00 pt` at `12.5 pt`) | [Legge & Bigelow (2011), PMC3428264](https://pmc.ncbi.nlm.nih.gov/articles/PMC3428264/): reading speed holds above critical print size (`~0.2°` x-height); x-height, not point size, governs legibility. |
+| Serif body + sans headings/tables | IBM Plex Serif + IBM Plex Sans (matched `0.516` x-height & `1.300` natural LH) | [Poole (2008)](https://alexpoole.info/blog/which-are-more-legible-serif-or-sans-serif-typefaces/): no consistent serif vs. sans winner—judge x-height, counters, and spacing. [NN/G](https://www.nngroup.com/articles/layer-cake-pattern-scanning/): visually distinct headings support layer-cake scanning. |
+| Exclude dyslexia-specific fonts | No OpenDyslexic / Dyslexie | [Kuster et al. (2017), PMC5629233](https://pmc.ncbi.nlm.nih.gov/articles/PMC5629233/): specialized dyslexia fonts produce no reading speed or accuracy gain. |
+| Choose on measurable traits, not preference | 38-font binary audit (`audit_fonts.py`) | [Wallace et al. (2022), ACM TOCHI](https://dl.acm.org/doi/10.1145/3502222): readers vary widely by font (~35% speed swing) and subjective preference rarely predicts fastest font (~18%). |
+| Reject Atkinson Hyperlegible in prose/tables | `0.000` zero core ink in IBM Plex vs. `0.467` slashed zero in Atkinson Next | Binary raster audit (`audit_fonts.py`): slashed zeros in prose numbers (`2026`, `$40,000`) read like serial codes; reserved for `JetBrains Mono` code (`0.456` dotted zero). |
+| Measure & side margins | `1.375 in` left/right (`5.75 in` column, `~77.7` CPL at `11.5 pt`) | [Butterick, Line Length](https://practicaltypography.com/line-length.html): 45–90 CPL target (v1 EB Garamond ran ~92.5 CPL at 12.5 pt). |
+| Body leading (`1.50 em`) | `17.25 pt` baseline-to-baseline (`1.154` multiple in Word/Docs) | [WCAG 2.2 SC 1.4.12](https://www.w3.org/WAI/WCAG22/Understanding/text-spacing) (`>=1.5×` floor) + [Butterick, Line Spacing](https://practicaltypography.com/line-spacing.html) (120–145% print baseline; large x-height benefits from `1.5×`). |
+| Palette & contrast | `#141414` (18.42:1), `#58554F` (7.43:1), `#7B2D26` links only (9.35:1) | [WCAG 2.2 SC 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum): `>=4.5:1` AA minimum (`>=7:1` AAA); all three exceed AAA. |
+| Heading spacing asymmetry | Above/below ratio `3.5:1`–`4.0:1` (`26/7`, `20/5`, `14/4 pt`), one-sided gaps | [NN/G](https://www.nngroup.com/articles/layer-cake-pattern-scanning/) + Gestalt proximity (visual grouping of heading with its section); one-sided gaps reconcile Docs vs. Word/CSS collapsing. |
+| Modular type scale ratio (`~1.25`) | Title 28, H1 18, H2 14.5, H3 12, Body 11.5 | **Heuristic (no study)**: no controlled study proves a specific modular ratio; chosen for clear step separation at a glance without wrapping H1 onto three lines. |
+| Zero background fills / hairline tables | `0.75 pt` ink outer, `0.5 pt` `#D8D8D4` inner, no vertical rules, no fills | **Heuristic (no study)**: house editorial restraint inherited from Long Read v1. |
+| Embedded TTFs in `.docx` | ISO/IEC 29500-2 §14.2.1 obfuscated `.odttf` in `word/fonts/` | Engineering requirement for portable Word/LibreOffice rendering when fonts are not locally installed. |
