@@ -1,9 +1,6 @@
 ---
 name: prompt-rewrite
-description: >-
-  Rewrites a prompt or rough task idea into a better, paste-ready prompt for a
-  coding agent or AI model (text, video, speech), keeping the author's wording
-  and intent and raising its ambition by default. Never does the task inside it.
+description: "Rewrites a prompt or rough task idea into a better, paste-ready prompt for a coding agent or AI model (text, video, speech), keeping the author's wording and intent and raising its ambition by default. Never does the task inside it."
 ---
 # Prompt rewrite
 
