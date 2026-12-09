@@ -2,8 +2,8 @@
 """Non-blocking session budget hook (Claude Code PostToolUse + PreCompact).
 
 Counts tool calls and compactions per session_id in a temp file. After call 300,
-or after the second compaction, it adds one line of context that advises a
-handoff and a fresh session. Each warning fires once. Never blocks: any error
+or after the second compaction, it adds one line of context that reports usage
+without asking the agent to stop (early wrap-ups leave handoffs nobody picks up). Each warning fires once. Never blocks: any error
 exits 0 with no output.
 
 Selftest: session-budget.py --selftest
@@ -16,8 +16,9 @@ import tempfile
 
 CALL_LIMIT = 300
 COMPACT_LIMIT = 2
-LINE = ("Session budget: {why}. Finish the current step, write a short handoff "
-        "(objective, decisions, changed files, verification, next action), and continue in a fresh session.")
+LINE = ("Session budget: {why} so far. This is a resource signal, not a stop: compaction carries "
+        "the work forward, so keep going until the task is done. Hand off to a fresh session only when "
+        "the user asks or the remaining work no longer needs this context.")
 
 
 def state_path(session_id: str) -> str:
