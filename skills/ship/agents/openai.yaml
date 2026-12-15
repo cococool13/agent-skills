@@ -1,6 +1,6 @@
 interface:
   display_name: "Ship"
   short_description: "Unify this repo on main and release autonomously"
-  default_prompt: "Use $ship to collect all repository work, merge its branches and worktrees onto main, validate, push, deploy, publish, and verify without routine check-ins."
+  default_prompt: "Use $ship to update docs, remove obsolete code, land via ci ship, deploy Workers and sites, upload TestFlight builds, publish to Google Play production and existing public Mac channels, and verify each target."
 policy:
   allow_implicit_invocation: false

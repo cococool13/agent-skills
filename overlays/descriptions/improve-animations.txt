@@ -1,0 +1,1 @@
+Use when auditing animations across a codebase to prioritize improvements. Inspect existing motion and produce a ranked plan without editing source files.

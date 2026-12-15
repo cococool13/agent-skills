@@ -1,0 +1,1 @@
+Use when checking whether motion responds to a second input mid-transition. Test reversals, rapid taps and navigation, then fix jumps and stuck states.

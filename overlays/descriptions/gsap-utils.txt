@@ -1,0 +1,1 @@
+Use when choosing or composing gsap.utils helpers for clamping, range mapping, normalization, interpolation, snapping, wrapping or selecting elements.

@@ -1,0 +1,1 @@
+Use when setting localized subscription or in-app purchase prices by territory, including purchasing power adjustments, asc price schedules and imports.

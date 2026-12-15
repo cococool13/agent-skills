@@ -1,0 +1,1 @@
+Use when implementing a new web animation or transition. Use review-animations to critique existing motion and improve-animations for a codebase audit.

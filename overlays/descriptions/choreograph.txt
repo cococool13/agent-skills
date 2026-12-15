@@ -1,0 +1,1 @@
+Use when coordinating multiple moving elements, including staggered lists, hero entrances, view transitions and multi-step flows that feel mechanical.

@@ -7,9 +7,10 @@ import os
 from pathlib import Path
 import subprocess
 import time
+import urllib.error
 import urllib.request
 
-from ship_state import Blocked, Journal, contained
+from ship_state import Blocked, Journal, contained, frozen
 
 
 def capture(argv: list[str], cwd: Path, timeout=60, account='') -> subprocess.CompletedProcess:
@@ -23,8 +24,8 @@ def capture(argv: list[str], cwd: Path, timeout=60, account='') -> subprocess.Co
         raise Blocked('command interrupted; inspect the journal and provider state before retrying')
 
 
-def read_json(argv: list[str], cwd: Path, account=''):
-    result = capture(argv, cwd, account=account)
+def read_json(argv: list[str], cwd: Path, account='', timeout=60):
+    result = capture(argv, cwd, account=account, timeout=timeout)
     if result.returncode:
         raise Blocked('read-only provider query failed; credentials and raw diagnostics were not printed')
     try:
@@ -34,7 +35,7 @@ def read_json(argv: list[str], cwd: Path, account=''):
 
 
 def substitute(argv: list[str], journal: Journal) -> list[str]:
-    values = {'{sha}': journal.data['sha'], '{run_id}': journal.data['run_id'],
+    values = {'{helper}': str(Path(__file__).resolve().parent), '{sha}': journal.data['sha'], '{run_id}': journal.data['run_id'],
               '{version}': journal.data.get('version_id', '')}
     for key, value in values.items():
         argv = [a.replace(key, value) for a in argv]
@@ -43,12 +44,11 @@ def substitute(argv: list[str], journal: Journal) -> list[str]:
 
 def run_checks(checkout: Path, rows: list[dict], journal=None, phase='checks') -> list[dict]:
     # Reuse the timeout/process-group behavior without passing through a shell.
-    import shlex
     from ship_checks import execute
     results = []
     for number, row in enumerate(rows):
         cwd = contained(checkout, row['cwd'])
-        evidence, error = execute(cwd, [shlex.join(row['argv'])], row['timeout'])
+        evidence, error = execute(cwd, [tuple(row['argv'])], row['timeout'])
         results.extend(evidence)
         if journal:
             journal.save(**{phase: results})
@@ -91,7 +91,11 @@ def http_check(url: str, sha: str, version: str = '', contains='', status=200, i
     try:
         # Cloudflare answers the default Python-urllib agent with 403.
         request = urllib.request.Request(url, headers={'User-Agent': 'ship-helper/1 (+release smoke check)'})
-        with urllib.request.urlopen(request, timeout=20) as response:
+        try:
+            response = urllib.request.urlopen(request, timeout=20)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        with response:
             body = response.read(1024 * 1024).decode('utf-8', errors='replace')
             if response.status != status:
                 raise Blocked('live check returned an unexpected status')
@@ -138,6 +142,8 @@ def watch_ci(repo: Path, config: dict, journal: Journal) -> list[dict]:
 
 
 def external(name: str, argv: list[str], cwd: Path, journal: Journal, timeout=1800, account=''):
+    if frozen():
+        raise Blocked(f'release frozen before {name}; resume after thaw')
     if not journal.intent(name):
         return
     result = capture(substitute(argv, journal), cwd, timeout, account)
@@ -250,63 +256,50 @@ def cloudflare(checkout: Path, config: dict, profile: dict, journal: Journal):
         raise
 
 
-def finish(checkout: Path, profile: dict, journal: Journal):
+def verified_command(checkout: Path, row: dict, journal: Journal, name: str, *, readonly=False):
+    """Only start fresh operations. Reconcile interrupted or completed ones once."""
+    if not row.get('verify'):
+        raise Blocked(f'{name} needs a read-only verification command')
+    cwd = contained(checkout, row.get('cwd', '.'))
+    state = journal.data.get('operations', {}).get(name, {})
+    if not readonly and not state:
+        external(name, row['argv'], cwd, journal, row.get('timeout', 1800))
+    evidence = read_json(substitute(row['verify'], journal), cwd, timeout=min(300, row.get('timeout', 1800)))
+    flag = 'deployed' if name == 'deploy' else 'published'
+    if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get(flag) is not True:
+        raise Blocked(f'{name} did not verify the expected commit; no command repeated')
+    identity = ('deployment', 'version', 'build', 'id', 'sha256', 'track')
+    ids = {k: evidence[k] for k in identity if type(evidence.get(k)) in (str, int)}
+    if state.get('verified') and any(ids.get(k) != state[k] for k in identity if k in state):
+        raise Blocked(f'{name} provider identity changed; reconcile the original release')
+    if isinstance(evidence.get('status'), str):
+        ids['release_status'] = evidence['status']
+    if not readonly:
+        journal.done(name, sha=evidence['sha'], verified=True, **ids)
+
+
+def finish(checkout: Path, profile: dict, journal: Journal, *, readonly=False):
     config = profile['deploy']
     mode = config['mode']
     if mode == 'ci':
         journal.save(ci_results=watch_ci(checkout, config, journal))
     elif mode == 'cloudflare':
-        cloudflare(checkout, config, profile, journal)
-    elif mode == 'command':
-        cwd = contained(checkout, config.get('cwd', '.'))
-        state = journal.data.get('operations', {}).get('deploy', {})
-        if state.get('status') == 'uncertain':
-            evidence = read_json(substitute(config['verify'], journal), cwd)
-            if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get('deployed') is not True:
-                raise Blocked('deploy outcome remains uncertain; no command repeated')
-            journal.done('deploy', sha=evidence['sha'])
+        if readonly:
+            http_check(config['identity_url'], journal.data['sha'], journal.data['version_id'], identity=True)
         else:
-            external('deploy', config['argv'], cwd, journal, config.get('timeout', 1800))
-        evidence = read_json(substitute(config['verify'], journal), cwd)
-        if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get('deployed') is not True:
-            raise Blocked('deployment did not verify the expected commit')
-        journal.save(deploy_verified=True)
+            cloudflare(checkout, config, profile, journal)
+    elif mode == 'command':
+        verified_command(checkout, config, journal, 'deploy', readonly=readonly)
+        if not readonly:
+            journal.save(deploy_verified=True)
     results = [http_check(row['url'], journal.data['sha'], journal.data.get('version_id', ''),
                           row.get('contains', ''), row.get('status', 200)) for row in profile.get('smoke', [])]
     for number, row in enumerate(profile.get('publish', [])):
-        name = f'publish-{number}'
-        cwd = contained(checkout, row['cwd'])
-        uncertain = journal.data.get('operations', {}).get(name, {}).get('status') == 'uncertain'
-        if uncertain and row.get('verify'):
-            evidence = read_json(substitute(row['verify'], journal), cwd)
-            if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get('published') is not True:
-                raise Blocked('publish outcome remains uncertain; no publication repeated')
-            journal.done(name, sha=evidence['sha'], verified=True)
-        else:
-            external(name, row['argv'], cwd, journal, row['timeout'])
-        if row.get('verify'):
-            evidence = read_json(substitute(row['verify'], journal), cwd)
-            if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get('published') is not True:
-                raise Blocked('published artifact identity did not verify')
-    journal.save(smoke_results=results, deploy_mode=mode, phase='released',
-                 browser_verification='required' if mode != 'none' else 'not_applicable')
+        verified_command(checkout, row, journal, f'publish-{number}', readonly=readonly)
+    if not readonly:
+        journal.save(smoke_results=results, deploy_mode=mode, phase='released',
+                     browser_verification='required' if mode != 'none' else 'not_applicable')
 
 
 def verify_completed(checkout: Path, profile: dict, journal: Journal):
-    """An unchanged completed release is checked read-only, never republished."""
-    config = profile['deploy']
-    if config['mode'] == 'cloudflare':
-        http_check(config['identity_url'], journal.data['sha'], journal.data['version_id'], identity=True)
-    elif config['mode'] == 'command':
-        evidence = read_json(substitute(config['verify'], journal), contained(checkout, config.get('cwd', '.')))
-        if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get('deployed') is not True:
-            raise Blocked('completed deployment no longer matches; investigate before starting a corrective release')
-    elif config['mode'] == 'ci':
-        watch_ci(checkout, config, journal)
-    for row in profile.get('publish', []):
-        if row.get('verify'):
-            evidence = read_json(substitute(row['verify'], journal), contained(checkout, row['cwd']))
-            if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get('published') is not True:
-                raise Blocked('completed publication no longer verifies; no publish repeated')
-    for row in profile.get('smoke', []):
-        http_check(row['url'], journal.data['sha'], journal.data.get('version_id', ''), row.get('contains', ''), row.get('status', 200))
+    finish(checkout, profile, journal, readonly=True)

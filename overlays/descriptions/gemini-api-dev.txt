@@ -1,0 +1,1 @@
+Use when implementing Gemini API requests for text, images, media, structured responses, tools or streaming, including SDK integration and model selection.

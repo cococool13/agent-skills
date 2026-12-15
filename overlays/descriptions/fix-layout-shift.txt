@@ -1,0 +1,1 @@
+Use when UI content jumps as fonts, images or data load, controls move under the pointer, or layout changes during interaction. Find and fix the cause.

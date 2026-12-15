@@ -1,0 +1,1 @@
+Use when a UI feels slow or over-animated and needs less motion. Identify distracting effects, remove or shorten them and retain useful interaction feedback.

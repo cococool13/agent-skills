@@ -1,0 +1,1 @@
+Use when creating or editing Tesseract 3D scenes with cameras, meshes, lights, materials, animated properties and imported Blender or glTF models.
