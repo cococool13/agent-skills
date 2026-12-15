@@ -1,0 +1,1 @@
+Use when auditing a whole repository for correctness, security, reliability under real workloads and unnecessary complexity. Prioritize concrete findings.

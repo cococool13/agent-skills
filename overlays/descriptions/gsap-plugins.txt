@@ -1,0 +1,1 @@
+Use when registering or configuring GSAP plugins, including ScrollToPlugin, ScrollSmoother, Draggable, Flip and text effects. Check plugin setup and imports.

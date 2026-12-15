@@ -34,6 +34,140 @@ class RepositoryReleaseTests(GitFixture):
         self.git('worktree', 'add', '-b', name, str(path))
         return path
 
+    def test_missing_tip_is_visible_in_landed_plan(self):
+        path = self.worktree('absent')
+        path.rename(self.root / 'moved')
+        plan = inventory(self.repo, 'origin', 'main', planning=True)
+        self.assertEqual(plan['missing'][0]['head'], self.git('rev-parse', 'absent'))
+        with self.assertRaises(Blocked):
+            inventory(self.repo, 'origin', 'main')
+
+    def test_check_preserves_literal_punctuation(self):
+        from ship_release import run_checks
+        result = run_checks(self.repo, [{'argv': [sys.executable, '-c',
+            'import sys; assert sys.argv[1:] == [";", "("]', ';', '('], 'cwd': '.', 'timeout': 5}])
+        self.assertEqual(result[0]['status'], 'passed')
+
+    def test_prior_squash_needs_exact_tree_and_no_unresolved_publication(self):
+        from ship_all import prior_squash
+        self.remote()
+        self.git('checkout', '-qb', 'candidate')
+        (self.repo / 'feature').write_text('ready')
+        self.git('add', 'feature')
+        self.git('commit', '-qm', 'feature')
+        candidate = self.git('rev-parse', 'HEAD')
+        old: dict = dict(phase='pull_request', candidate_sha=candidate, validated_sha=candidate,
+                   main='main', remote='origin', tree=self.git('rev-parse', 'HEAD^{tree}'), pr_number=27,
+                   operations={'candidate-push': {'status': 'done'}, 'pr-create': {'number': 27},
+                               'pr-merge': {'status': 'uncertain'}})
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '--squash', 'candidate')
+        self.git('commit', '-qm', 'feature (#27)')
+        merged = self.git('rev-parse', 'HEAD')
+        self.git('update-ref', 'refs/remotes/origin/main', merged)
+        self.assertIsNone(prior_squash(self.repo, old, 'origin', 'main'))
+        self.git('commit', '--allow-empty', '-qm', 'later')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.assertEqual(prior_squash(self.repo, old, 'origin', 'main'), merged)
+        self.assertIsNone(prior_squash(self.repo, dict(old, tree='wrong'), 'origin', 'main'))
+        old['operations']['publish-0'] = {'status': 'uncertain'}
+        self.assertIsNone(prior_squash(self.repo, old, 'origin', 'main'))
+
+    def test_brief_plan_shows_saved_progress_without_mutating_it(self):
+        self.remote()
+        path = self.repo / 'ship.toml'
+        path.write_text('integration="landed"\nmac="Lumen"\n[[checks]]\nargv=["true"]\n'
+                        '[[publish]]\nname="TV"\nargv=["upload"]\nverify=["status"]\n')
+        journal = Journal(self.repo)
+        journal.save(landed=self.git('rev-parse', 'HEAD'), phase='releasing',
+                     profile_digest=load_profile(self.repo)['digest'])
+        journal.intent('publish-0')
+        before = journal.path.read_bytes()
+        data = json.loads(subprocess.check_output([sys.executable, ship.__file__, '--all', '--plan-only'], cwd=self.repo))
+        self.assertEqual(data['targets'], {'publish-0': 'Lumen Mac + site', 'publish-1': 'TV'})
+        self.assertEqual(data['last']['operations']['publish-0'], 'uncertain')
+        self.assertEqual(data['next'], 'resume')
+        self.assertEqual(journal.path.read_bytes(), before)
+        self.assertNotIn('inventory', data)
+        path.write_text(path.read_text().replace('Lumen', 'Halo'))
+        self.assertTrue(self.release(brief=True)['blockers'])
+        self.assertEqual(journal.path.read_bytes(), before)
+
+    def test_landed_worker_and_apps_cli_reconcile_without_replay(self):
+        remote = self.remote()
+        sha = self.remote_head(remote)
+        log = self.root / 'actions'
+        script = self.root / 'provider.py'
+        script.write_text("""import json, pathlib, sys
+action, sha = sys.argv[1:]
+log = pathlib.Path(__file__).with_name('actions')
+with log.open('a') as f:
+    f.write(action + chr(10))
+if action == 'ios' and not log.with_suffix('.confirmed').exists():
+    sys.exit(1)
+if action.startswith('verify'):
+    print(json.dumps(dict(sha=sha, deployed=True, published=True, id=action)))
+""")
+        def command(action):
+            return json.dumps([sys.executable, str(script), action, '{sha}'])
+        profile = state_dir(self.repo) / 'profile.toml'
+        profile.parent.mkdir()
+        profile.write_text('integration="landed"\n[[checks]]\nargv=["true"]\n[deploy]\nmode="command"\n'
+                           + 'argv=' + command('worker') + '\nverify=' + command('verify-worker')
+                           + ''.join('\n[[publish]]\nargv=' + command(name) + '\nverify=' + command('verify-' + name)
+                                     for name in ('ios', 'android')))
+        def cli(*args):
+            result = subprocess.run([sys.executable, ship.__file__, *args], cwd=self.repo,
+                                    capture_output=True, text=True)
+            return json.loads(result.stdout)
+        self.assertTrue(cli('--all', '--apply')['blockers'])
+        self.assertTrue(cli('--landed', '0' * 40)['blockers'])
+        self.assertFalse(log.exists())
+        self.assertTrue(cli('--landed', sha)['blockers'])
+        self.assertEqual(log.read_text().splitlines(), ['worker', 'verify-worker', 'ios'])
+        log.with_suffix('.confirmed').touch()
+        result = cli('--resume')
+        self.assertEqual(result['blockers'], [], result)
+        self.assertEqual(result['journal']['operations']['publish-1']['id'], 'verify-android')
+        self.assertTrue(cli('--landed', sha)['already_complete'])
+        self.assertEqual(log.read_text().splitlines(), [
+            'worker', 'verify-worker', 'ios', 'verify-worker', 'verify-ios', 'android',
+            'verify-android', 'verify-worker', 'verify-ios', 'verify-android'])
+        self.assertEqual(self.remote_head(remote), sha)
+
+    def test_external_native_targets_remain_pending_after_verified_worker(self):
+        sha = self.remote_head(self.remote())
+        profile = state_dir(self.repo) / 'profile.toml'
+        profile.parent.mkdir()
+        verify = [sys.executable, '-c', 'import json,sys;print(json.dumps(dict(sha=sys.argv[1], deployed=True)))', '{sha}']
+        profile.write_text('integration="landed"\nexternal_targets=["TestFlight","Play internal"]\n'
+                           '[[checks]]\nargv=["true"]\n[deploy]\nmode="command"\nargv=["true"]\nverify='
+                           + json.dumps(verify))
+        for _ in range(2):
+            result = subprocess.run([sys.executable, ship.__file__, '--landed', sha],
+                                    cwd=self.repo, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stdout)
+            payload = json.loads(result.stdout)
+            self.assertTrue(payload['profile_verified'])
+            self.assertFalse(payload['verified'])
+            self.assertEqual(payload['pending'], ['TestFlight', 'Play internal'])
+
+    def test_discover_nested_worker_and_native_targets(self):
+        self.remote()
+        for name in ('packages/site/cloudflare.config.ts', 'ios/App.xcodeproj/project.pbxproj',
+                     'mobile/android/app/build.gradle.kts'):
+            path = self.repo / name
+            path.parent.mkdir(parents=True)
+            path.touch()
+        hints = self.release()['deploy_hints']
+        self.assertEqual(hints['wrangler'], ['packages/site/cloudflare.config.ts'])
+        self.assertEqual(len(hints['native']), 2)
+
+    def test_unverifiable_publish_is_rejected_before_release(self):
+        self.profile(extra='[[publish]]\nargv=["publish"]\n')
+        with self.assertRaisesRegex(Blocked, 'verify'):
+            load_profile(self.repo)
+
     def test_all_dirty_worktrees_and_unchecked_branch_reach_main(self):
         remote = self.remote()
         first, second = self.worktree('first'), self.worktree('second')
@@ -292,6 +426,31 @@ class ProviderTests(GitFixture):
         rows = [{'databaseId': 1, 'headSha': journal.data['sha'], 'status': 'completed', 'conclusion': 'failure'}]
         with patch('ship_release.read_json', return_value=rows), self.assertRaises(Blocked):
             watch_ci(self.repo, {'workflows': ['deploy.yml'], 'timeout': 1}, journal)
+
+    def test_new_freeze_after_verification_prevents_next_write(self):
+        journal = self.journal()
+        freeze = self.root / 'freeze'
+        row = {'argv': ['true'], 'verify': ['verify']}
+        def check(*args, **kwargs):
+            freeze.touch()
+            return {'sha': journal.data['sha'], 'published': True, 'id': 'first'}
+        with patch.dict('os.environ', CI_FREEZE_FILE=str(freeze)), patch('ship_release.read_json', side_effect=check), \
+                self.assertRaisesRegex(Blocked, 'frozen before publish-1'):
+            finish(self.repo, {'deploy': {'mode': 'none'}, 'publish': [row, row]}, journal)
+        self.assertTrue(journal.data['operations']['publish-0']['verified'])
+        self.assertNotIn('publish-1', journal.data['operations'])
+
+    def test_same_sha_different_provider_build_does_not_replace_receipt(self):
+        journal = self.journal()
+        journal.done('publish-0', verified=True, id='original', build=4)
+        profile = {'deploy': {'mode': 'none'}, 'publish': [{'argv': ['upload'], 'verify': ['verify']}]}
+        for readonly in (False, True):
+            with patch('ship_release.read_json', return_value={'sha': journal.data['sha'], 'published': True,
+                                                               'id': 'other', 'build': 5}), \
+                    patch('ship_release.capture') as process, self.assertRaisesRegex(Blocked, 'identity changed'):
+                finish(self.repo, profile, journal, readonly=readonly)
+            process.assert_not_called()
+            self.assertEqual(journal.data['operations']['publish-0']['id'], 'original')
 
     def test_uncertain_publish_is_never_retried(self):
         journal = self.journal()

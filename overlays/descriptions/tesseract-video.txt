@@ -1,0 +1,1 @@
+Use when editing existing footage into a finished local Tesseract video with cuts, dialogue, sound design, audio mixing and useful graphic overlays.

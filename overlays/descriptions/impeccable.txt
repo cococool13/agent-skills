@@ -1,0 +1,1 @@
+Use when auditing or correcting UI details after the visual direction is set. Check layout, typography, color, spacing, interactive states and accessibility.

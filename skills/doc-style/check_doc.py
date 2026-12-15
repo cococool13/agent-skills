@@ -492,7 +492,7 @@ def main():
     # label: value lines and thin sections
     labels = [text_of(p).strip()[:40] for p in body_paras if not is_list(p) and re.match(r"^[A-Z][\w&/'\u2019-]*(?: [\w&/'\u2019-]+){0,2}:\s+\S", text_of(p).strip()) and not re.match(r"^(To|From|Cc|Bcc|Subject|Re|Date|Note|Source|Sources):", text_of(p).strip()) and len(text_of(p).split()) < 40]
     if labels: add("warn", "label-line", f"{len(labels)} \"Label: value\" line(s), e.g. \"{labels[0]}\"; write a sentence or use a table")
-    thin, cur, cur_h = [], 0, None
+    thin, cur, cur_h, cur_has_table = [], 0, None, False
     for p in paras:
         if level(p):
             if cur_h is not None and cur < 30 and not cur_has_table: thin.append(cur_h)

@@ -1,0 +1,1 @@
+Use when creating, localizing or updating App Store in-app events through asc, including event media and submission only with explicit approval.

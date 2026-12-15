@@ -1,0 +1,1 @@
+Use when implementing motion in Expo or React Native, including Reanimated transitions, gesture feedback, springs, interruption and reduced motion.

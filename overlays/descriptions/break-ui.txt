@@ -1,0 +1,1 @@
+Use when stress-testing a screen or component with extreme data, unusual states and constrained layouts. Report reproducible failures and concrete fixes.

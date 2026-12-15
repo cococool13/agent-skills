@@ -1,6 +1,6 @@
 ---
 name: agent-browsing
-description: "Use before opening, reading, or acting on a web page or native Mac app; routes all web browsing and native macOS GUI automation exclusively to Aside (aside exec, aside repl, aside MCP, and aside-computer-use MCP), with handoff rules."
+description: "Use before reading or controlling web pages or native Mac apps. Route browsing and GUI automation through Aside (exec, repl, MCP or aside-computer-use) and follow its handoff rules."
 ---
 
 # Agent browsing and computer use

@@ -1,0 +1,1 @@
+Use when preparing an App Store release with asc, including staging a version, building, uploading and publishing. Submit for review only with explicit approval.

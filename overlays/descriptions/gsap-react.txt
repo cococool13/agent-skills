@@ -1,0 +1,1 @@
+Use when integrating GSAP with React, including useGSAP, refs, gsap.context, scoped selectors, dependency updates, Strict Mode cleanup and event handlers.

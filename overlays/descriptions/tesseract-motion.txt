@@ -1,0 +1,1 @@
+Use when creating editable Tesseract motion graphics, typography, diagrams, lower thirds or footage overlays. Use tesseract-video for a complete video edit.

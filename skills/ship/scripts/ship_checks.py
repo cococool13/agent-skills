@@ -14,6 +14,8 @@ import time
 def discover(repo: Path) -> list[str]:
     """Candidates only: project instructions decide which checks are required."""
     cmds: list[str] = []
+    if (repo / 'ci.toml').is_file():
+        cmds.append('ci check')
     for jf in ('justfile', 'Justfile', '.justfile'):
         path = repo / jf
         if path.is_file():
@@ -53,18 +55,22 @@ def discover(repo: Path) -> list[str]:
     return list(dict.fromkeys(cmds))
 
 
-def execute(repo: Path, commands: list[str], timeout: int) -> tuple[list[dict], str]:
+def execute(repo: Path, commands: list[str] | list[tuple[str, ...]], timeout: int) -> tuple[list[dict], str]:
     results = []
     for command in dict.fromkeys(commands):
         started = time.monotonic()
         item = {'command': command}
         try:
-            lexer = shlex.shlex(command, posix=True, punctuation_chars=';&|<>()')
-            lexer.whitespace_split = True
-            lexer.commenters = ''
-            argv = list(lexer)
-            if not argv or any(a and all(c in ';&|<>()' for c in a) for a in argv):
-                raise ValueError('empty check or shell syntax')
+            if isinstance(command, tuple):
+                argv = list(command)
+                item['command'] = shlex.join(argv)
+            else:
+                lexer = shlex.shlex(command, posix=True, punctuation_chars=';&|<>()')
+                lexer.whitespace_split = True
+                lexer.commenters = ''
+                argv = list(lexer)
+                if not argv or any(a and all(c in ';&|<>()' for c in a) for a in argv):
+                    raise ValueError('empty check or shell syntax')
             # Output can include sensitive application diagnostics. Return verdicts only.
             with subprocess.Popen(argv, cwd=repo, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

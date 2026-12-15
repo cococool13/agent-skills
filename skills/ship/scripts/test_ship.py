@@ -165,6 +165,11 @@ class ShipTests(GitFixture):
             'just check', 'python3 -m pytest -q', 'cargo clippy --all-targets', 'cargo test',
             'go vet ./...', 'go test ./...', 'swift test', 'make lint', 'make test'])
 
+    def test_check_discovery_ci_toml(self):
+        (self.repo / 'ci.toml').write_text('version = 2\n')
+        code, payload, _ = self.main('--skip-fetch')
+        self.assertEqual(payload['check_candidates'], ['ci check'])
+
     def test_check_failure_stops_before_scan_commit_or_push(self):
         remote = self.remote()
         (self.repo / 'a.txt').write_text('two\n')

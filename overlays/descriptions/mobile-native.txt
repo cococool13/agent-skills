@@ -1,0 +1,1 @@
+Use when improving a web app or PWA on phones. Check sticky hover, tap flash, viewport height, input zoom, safe areas, pull-to-refresh and touch handling.

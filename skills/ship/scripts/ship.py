@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan or ship the current branch: fetch, scan, commit, integrate, push, verify. Never deploys."""
+"""Plan repository work or release a verified default-branch commit."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +34,7 @@ NOISE_RE = re.compile(
     r"(?:^|/)coverage/|(?:^|/)node_modules(?:/|$)|(?:^|/)\.next(?:/|$)",
     re.I,
 )
-DEPLOY_RE = re.compile(r"wrangler|cloudflare|deploy", re.I)
+DEPLOY_RE = re.compile(r"wrangler|cloudflare|deploy|publish|release|testflight|notariz", re.I)
 MAX_UNTRACKED = 5 * 1024 * 1024
 OWNED_DIRS = (".claude/worktrees", ".worktrees", "worktrees")
 # A worktree touched this recently may belong to a live agent session.
@@ -150,30 +150,52 @@ def deploy_hints(repo: Path) -> dict:
         pm = next((pm for lock, pm in (("pnpm-lock.yaml", "pnpm"), ("bun.lock", "bun"), ("bun.lockb", "bun"),
                                        ("yarn.lock", "yarn")) if (repo / lock).exists()), "npm")
         hints["scripts"] = [f"{pm} run {n}" for n in names]
-    hints["wrangler"] = [str(p.relative_to(repo)) for pattern in ("wrangler.*", "*/wrangler.*")
-                         for p in sorted(repo.glob(pattern))
-                         if p.suffix in (".toml", ".json", ".jsonc") and "node_modules" not in p.parts]
+    hints['wrangler'] = []
+    # Git skips ignored build trees and finds nested monorepo targets.
+    files = run(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard',
+                '--', '*wrangler*.json*', '*wrangler.toml', '*cloudflare.config.ts', '*wrangler.config.ts', '*.xcodeproj/project.pbxproj',
+                '*build.gradle*', '*AndroidManifest.xml', '*Fastfile', '*appcast.xml',
+                '*project.yml', '*tauri.conf.json', '*scripts/package.sh', '*scripts/upload-*.sh',
+                '*scripts/release.sh', '*scripts/release.mjs', '*scripts/deploy-site.sh')
+    if files.returncode:
+        raise RuntimeError('cannot enumerate release targets')
+    for name in sorted(set(files.stdout.split('\0'))):
+        path = Path(name)
+        if path.name in ('cloudflare.config.ts', 'wrangler.config.ts') or (
+                path.name.startswith('wrangler.') and path.suffix in ('.json', '.jsonc', '.toml')):
+            hints['wrangler'].append(name)
+        elif path.name in ('project.pbxproj', 'Fastfile', 'appcast.xml', 'AndroidManifest.xml',
+                           'build.gradle', 'build.gradle.kts', 'project.yml', 'tauri.conf.json',
+                           'package.sh', 'release.sh', 'release.mjs', 'deploy-site.sh') or path.name.startswith('upload-'):
+            hints.setdefault('native', []).append(name)
     return {k: v for k, v in hints.items() if v}
 
 
-def inspect(repo: Path, to: str = "") -> dict:
-    branch = out(repo, "branch", "--show-current")
+def local_changes(repo: Path) -> dict:
     buckets = {"commit": [], "secret": [], "noise": [], "archive": []}
     blockers = []
-    if not branch:
-        blockers.append("detached HEAD; check out the intended branch")
     git_dir_raw = out(repo, "rev-parse", "--git-dir")
     git_dir = Path(git_dir_raw) if Path(git_dir_raw).is_absolute() else (repo / git_dir_raw)
     for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
         if (git_dir / marker).exists():
             blockers.append("unfinished merge, rebase, cherry-pick or revert")
             break
-    for row in status(repo):
+    rows = status(repo)
+    for row in rows:
         kinds = [bucket(p, row["xy"] == "??", repo) for p in row["paths"]]
         buckets[next((k for k in kinds if k != "commit"), "commit")].extend(row["paths"])
         if row["xy"] in UNMERGED:
             blockers.append("unmerged index entries")
     staged = [p for p in run(repo, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if p]
+    return dict(state=rows, buckets=buckets, staged=staged, blockers=blockers)
+
+
+def inspect(repo: Path, to: str = "") -> dict:
+    branch = out(repo, "branch", "--show-current")
+    changes = local_changes(repo)
+    buckets, staged, blockers = changes['buckets'], changes['staged'], changes['blockers']
+    if not branch:
+        blockers.append("detached HEAD; check out the intended branch")
     remote, target, merge_ref = destination(repo, branch, to)
     remotes = [remote] if remote else out(repo, "remote").splitlines()
     up_res = run(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
@@ -340,19 +362,26 @@ def verify_remote(repo: Path, remote: str, target: str) -> dict:
 
 def list_worktrees(repo: Path) -> list[dict]:
     rows, current = [], None
-    for line in run(repo, "worktree", "list", "--porcelain", "-z").stdout.split("\0"):
+    result = run(repo, "worktree", "list", "--porcelain", "-z")
+    if result.returncode:
+        raise RuntimeError("cannot enumerate worktrees")
+    for line in result.stdout.split("\0"):
         if line.startswith("worktree "):
             if current:
                 rows.append(current)
             current = {"path": line[9:]}
         elif current is None or not line:
             continue
+        elif line.startswith("HEAD "):
+            current["head"] = line[5:]
         elif line.startswith("branch "):
             current["branch"] = line[7:]
         elif line == "detached":
             current["detached"] = True
         elif line == "bare":
             current["bare"] = True
+        elif line.startswith("prunable"):
+            current["prunable"] = True
         elif line.startswith("locked"):
             current["locked"] = True
     if current:
@@ -599,7 +628,8 @@ def main() -> int:
     modes.add_argument("--verify-only", action="store_true", help="read remote SHA without fetching, committing or pushing")
     modes.add_argument("--check-only", action="store_true", help="run --check commands without committing or pushing")
     modes.add_argument('--status', action='store_true', help='read the saved repository release journal')
-    parser.add_argument('--all', action='store_true', help='consolidate all branches and worktrees, validate main, push and release')
+    modes.add_argument('--landed', metavar='SHA', help='deploy and publish the verified remote default SHA without pushing')
+    parser.add_argument('--all', action='store_true', help='inspect this repository and its worktrees; add --plan-only for the release summary')
     parser.add_argument('--resume', action='store_true', help='reconcile and resume the saved repo-wide release')
     parser.add_argument('--profile', default='', help='reviewed ship.toml in this repository or Git ship state')
     parser.add_argument('--new-release', action='store_true', help='deliberately release an unchanged completed commit again; never overrides an uncertain run')
@@ -613,6 +643,10 @@ def main() -> int:
     parser.add_argument("--to", default="", help="remote branch to ship onto (default: the upstream)")
     parser.add_argument("paths", nargs="*", help="exact paths to commit (default: the commit bucket)")
     args = parser.parse_args()
+    if args.landed is not None and (not args.landed or args.all or args.resume or args.message):
+        parser.error('--landed requires a full SHA and cannot consolidate or resume')
+    if args.plan_only and (args.resume or args.landed):
+        parser.error('--plan-only cannot release or resume')
     if args.check_timeout < 1:
         parser.error('--check-timeout must be positive')
     if args.new_release and (not args.all or not args.apply or args.resume):
@@ -623,12 +657,12 @@ def main() -> int:
         return 1
     try:
         repo = current_repo()
-        if args.all or args.status or args.resume:
+        if args.all or args.status or args.resume or args.landed:
             if args.paths or args.to or args.check or args.check_only or args.verify_only or args.skip_fetch:
                 parser.error('repository mode uses its release profile, not task-scoped flags')
             from ship_all import repository_release
-            payload = repository_release(repo, apply=args.apply or args.resume, resume=args.resume,
-                                         status_only=args.status, filename=args.profile,
+            payload = repository_release(repo, apply=bool(args.apply or args.resume or args.landed), resume=args.resume, landed=args.landed,
+                                         status_only=args.status, filename=args.profile, brief=args.all and args.plan_only,
                                          note='\n\n'.join(args.message or []), new_release=args.new_release)
         elif args.verify_only:
             if repo is None:

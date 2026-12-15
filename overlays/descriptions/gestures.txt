@@ -1,0 +1,1 @@
+Use when building or fixing web interactions involving drag, swipe, sheets, snap points, pull-to-refresh or hold-to-confirm gestures and their feedback.

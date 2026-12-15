@@ -24,6 +24,10 @@ def git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def frozen():
+    return Path(os.environ.get('CI_FREEZE_FILE') or '~/.config/ci/freeze').expanduser().exists()
+
+
 def state_dir(repo: Path) -> Path:
     common = Path(git(repo, 'rev-parse', '--git-common-dir'))
     common = common if common.is_absolute() else repo / common
@@ -62,7 +66,7 @@ def commands(value: object, publishing=False) -> list[dict]:
         raise Blocked('commands must be arrays of tables')
     result = []
     for row in value:
-        allowed = {'argv', 'cwd', 'timeout'} | ({'verify'} if publishing else set())
+        allowed = {'argv', 'cwd', 'timeout'} | ({'verify', 'name'} if publishing else set())
         if not isinstance(row, dict) or set(row) - allowed:
             raise Blocked('command accepts only argv, cwd, timeout')
         argv, cwd, timeout = row.get('argv'), row.get('cwd', '.'), row.get('timeout', 900)
@@ -77,7 +81,13 @@ def commands(value: object, publishing=False) -> list[dict]:
             raise Blocked('command timeout must be 1..86400 seconds')
         contained(Path('/release'), cwd)
         item = dict(argv=argv, cwd=cwd, timeout=timeout)
-        if publishing and 'verify' in row:
+        if publishing and 'verify' not in row:
+            raise Blocked('each publication needs a read-only JSON verify command')
+        if publishing:
+            if 'name' in row:
+                if not isinstance(row['name'], str) or not row['name'].strip():
+                    raise Blocked('publication name must be nonempty text')
+                item['name'] = row['name']
             commands([{'argv': row['verify']}])
             item['verify'] = row['verify']
         result.append(item)
@@ -100,18 +110,33 @@ def load_profile(repo: Path, filename: str = '') -> dict:
         profile = tomllib.loads(raw.decode())
     except (OSError, ValueError):
         raise Blocked('cannot parse ship.toml')
-    if set(profile) - {'version', 'main', 'remote', 'integration', 'checks', 'prepare', 'deploy', 'publish', 'smoke', 'artifacts'}:
+    if set(profile) - {'version', 'main', 'remote', 'integration', 'external_targets', 'checks', 'prepare', 'deploy', 'publish', 'mac', 'smoke', 'artifacts'}:
         raise Blocked('unknown ship.toml field; see references/profile.md')
     if profile.get('version', 1) != 1:
         raise Blocked('unsupported profile version')
-    if profile.get('integration', 'direct') not in ('direct', 'pr'):
-        raise Blocked('integration must be direct or pr')
+    if profile.get('integration', 'direct') not in ('direct', 'pr', 'landed'):
+        raise Blocked('integration must be direct, pr or landed')
+    targets = profile.get('external_targets', [])
+    if (not isinstance(targets, list) or any(not isinstance(t, str) or not t.strip() for t in targets)
+            or (targets and profile.get('integration') != 'landed')):
+        raise Blocked('external_targets requires integration landed and a list of nonempty target names')
     for key in ('main', 'remote'):
         if key in profile and (not isinstance(profile[key], str) or not profile[key] or profile[key].startswith('-')):
             raise Blocked(f'invalid {key} in profile')
     for key in ('checks', 'prepare'):
         profile[key] = commands(profile.get(key, []))
     profile['publish'] = commands(profile.get('publish', []), publishing=True)
+    if 'mac' in profile:
+        from ship_mac import CHANNELS
+        product = profile['mac']
+        if profile.get('integration') != 'landed' or not isinstance(product, str) or product not in CHANNELS:
+            raise Blocked('mac requires landed integration and a known public Mac channel')
+        if any(any(a.endswith('/ship_mac.py') for a in row['argv']) for row in profile['publish']):
+            raise Blocked('Mac channel is already configured; remove the duplicate publication')
+        def mac_command(action):
+            return ['python3', '{helper}/ship_mac.py', action, product, '{sha}', '{run_id}']
+        profile['publish'].insert(0, {'name': product + ' Mac + site', 'argv': mac_command('publish'),
+                                     'verify': mac_command('verify'), 'timeout': 5400, 'cwd': '.'})
     artifacts = profile.get('artifacts', [])
     if not isinstance(artifacts, list):
         raise Blocked('artifacts must be an array of relative paths')
