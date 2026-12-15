@@ -1,0 +1,1 @@
+Use when asked where motion would help a UI feel more responsive. Inspect the existing flow and propose specific timing and easing values without editing code.

@@ -1,0 +1,1 @@
+Use when editing, arranging or mixing audio in Tesseract, including multitrack recording, sequencing, synthesis, drum programming and final audio export.

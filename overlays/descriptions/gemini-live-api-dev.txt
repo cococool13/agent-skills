@@ -1,0 +1,1 @@
+Use when implementing real-time bidirectional Gemini Live sessions, including audio and video streaming, interruption, tool calls and connection handling.

@@ -1,0 +1,1 @@
+Use when refining interaction feel after choosing a visual direction. Tune easing, springs, gesture handling, transitions and feedback for common actions.

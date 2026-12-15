@@ -1,0 +1,1 @@
+Use when converting Remotion projects, existing video code or reference footage into HyperFrames and comparing the result frame by frame for visual parity.

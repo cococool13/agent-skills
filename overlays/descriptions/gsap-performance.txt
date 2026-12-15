@@ -1,0 +1,1 @@
+Use when diagnosing GSAP animation jank or high CPU usage. Check transforms, layout reads, paint costs, rendering layers and per-frame work.

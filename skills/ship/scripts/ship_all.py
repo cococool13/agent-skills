@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ import uuid
 import ship as core
 from ship_checks import discover
 from ship_release import artifact_digests, finish, run_checks, verify_completed
-from ship_state import Blocked, Journal, load_profile, locked, state_dir
+from ship_state import Blocked, Journal, frozen, load_profile, locked, state_dir
 
 
 def require(repo: Path, *args: str):
@@ -22,34 +23,48 @@ def require(repo: Path, *args: str):
     return result.stdout.strip()
 
 
-def inventory(repo: Path, remote: str, main: str) -> dict:
-    trees = []
+def inventory(repo: Path, remote: str, main: str, *, planning=False) -> dict:
+    directory = state_dir(repo)
+    rows = []
+    missing = []
     for row in core.list_worktrees(repo):
         if row.get('bare'):
             continue
         path = Path(row['path'])
-        if path.is_relative_to(state_dir(repo)) and path.name.startswith('validate-'):
+        if path.is_relative_to(directory) and path.name.startswith('validate-'):
             continue
         if not path.is_dir():
+            if planning and row.get('prunable') and not row.get('locked'):
+                missing.append(row)
+                continue
             raise Blocked('registered worktree is unavailable; restore its path before consolidation')
-        if state_dir(path) != state_dir(repo):
+        rows.append(row)
+
+    def inspect_tree(row):
+        path = Path(row['path'])
+        if path != repo and state_dir(path) != directory:
             raise Blocked('worktree does not belong to the active repository')
-        info = core.inspect(path, main)
+        info = core.local_changes(path)
         if any('unfinished' in b or 'unmerged' in b for b in info['blockers']):
             raise Blocked(f'unfinished Git operation in worktree {path}')
-        trees.append({'path': str(path), 'branch': info['branch'], 'head': info['head'],
-                      'commit': info['buckets']['commit'], 'staged': info['staged'],
-                      'excluded': {k: v for k, v in info['buckets'].items() if k != 'commit' and v},
-                      'state': core.status(path)})
+        return {'path': str(path), 'branch': row.get('branch', '').removeprefix('refs/heads/'), 'head': row['head'],
+                'commit': info['buckets']['commit'], 'staged': info['staged'],
+                'excluded': {k: v for k, v in info['buckets'].items() if k != 'commit' and v},
+                'state': info['state']}
+
+    if len(rows) > 1:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            trees = list(pool.map(inspect_tree, rows))
+    else:
+        trees = list(map(inspect_tree, rows))
     prefixes = ['refs/heads/'] + ([f'refs/remotes/{remote}/'] if remote else [])
     refs = []
-    for prefix in prefixes:
-        for line in require(repo, 'for-each-ref', '--format=%(refname) %(objectname)', prefix).splitlines():
-            ref, sha = line.split(' ', 1)
-            if ref.endswith('/HEAD'):
-                continue
-            refs.append({'ref': ref, 'sha': sha})
-    return {'worktrees': trees, 'sources': refs, 'main': main, 'remote': remote}
+    for line in require(repo, 'for-each-ref', '--format=%(refname) %(objectname)', *prefixes).splitlines():
+        ref, sha = line.split(' ', 1)
+        if ref.endswith('/HEAD'):
+            continue
+        refs.append({'ref': ref, 'sha': sha})
+    return {'worktrees': trees, 'missing': missing, 'sources': refs, 'main': main, 'remote': remote}
 
 
 def main_checkout(repo: Path, main: str, remote: str, trees: list[dict], journal: Journal) -> Path:
@@ -173,18 +188,134 @@ def sync_trees(main_path: Path, main: str, journal: Journal):
         path = Path(tree['path'])
         if path == main_path or not tree['branch']:
             continue
-        info = core.inspect(path, main)
+        info = core.local_changes(path)
         if info['buckets']['commit'] or info['staged']:
             raise Blocked('new work arrived in a source worktree; do not discard it to make the repository clean')
         if not core.ok(path, 'merge-base', '--is-ancestor', 'HEAD', sha):
             raise Blocked('source branch gained commits after integration; collect them before completing')
         require(path, 'merge', '--ff-only', sha)
-        if core.inspect(path, main)['buckets']['commit']:
+        if core.local_changes(path)['buckets']['commit']:
             raise Blocked('new work arrived in a source worktree after fast-forward; preserve it for a follow-up release')
 
 
+def prior_squash(repo, old, remote, main):
+    """Recognize an interrupted legacy merge only when a later default tip contains its exact tree."""
+    ops = old.get('operations', {})
+    number = old.get('pr_number')
+    if (old.get('phase') != 'pull_request' or old.get('landed') or not isinstance(number, int)
+            or (old.get('remote'), old.get('main')) != (remote, main)
+            or set(ops) != {'candidate-push', 'pr-create', 'pr-merge'}
+            or ops['pr-merge'].get('status') != 'uncertain'
+            or ops['pr-create'].get('number') != number
+            or not old.get('candidate_sha') or old['candidate_sha'] != old.get('validated_sha')):
+        return None
+    tree = core.out(repo, 'rev-parse', '--verify', '--end-of-options', old['candidate_sha'] + '^{tree}')
+    if not tree or tree != old.get('tree'):
+        return None
+    tip = f'refs/remotes/{remote}/{main}'
+    history = core.run(repo, 'log', '--first-parent', '--format=%H %T', '--max-count=2',
+                       f'--grep=(#{number})$', tip, '--')
+    matches = history.stdout.splitlines()
+    if history.returncode or len(matches) != 1:
+        return None
+    commit, merged_tree = matches[0].split()
+    if merged_tree == tree and commit != core.out(repo, 'rev-parse', tip):
+        return commit
+    return None
+
+
+def release_landed(repo: Path, profile: dict, journal: Journal, remote: str, main: str,
+                   sha: str, resume: bool) -> dict:
+    """Only release an already landed commit. Never collect, merge or push here."""
+    old = journal.data
+    squash = prior_squash(repo, old, remote, main)
+    if squash and core.ok(repo, 'merge-base', '--is-ancestor', squash, sha) and squash != sha:
+        old = {}
+    if old and old.get('phase') != 'complete' and not resume and (
+            not old.get('landed') or old.get('operations') or old['landed'] == sha):
+        raise Blocked('unfinished release exists; use --resume instead of duplicating it')
+    same = old.get('landed') == sha or old.get('validated_sha') == sha
+    reuse = same and (bool(old.get('operations')) or old.get('phase') == 'complete')
+    if reuse and (old['profile_digest'], old['remote'], old['main']) != (profile['digest'], remote, main):
+        raise Blocked('release profile or destination changed; reconcile before replaying this SHA')
+    if profile['deploy']['mode'] == 'none' and not profile['publish']:
+        raise Blocked('no deployment or publication configured for this landed release')
+
+    def confirm():
+        evidence = core.verify_remote(repo, remote, main)
+        if not sha or evidence.get('remote_sha') != sha:
+            raise Blocked('remote default branch does not match the requested full SHA')
+        return evidence
+
+    confirm()
+    if reuse:
+        checkout = Path(old['validation_checkout'])
+        if (not checkout.is_dir() or core.out(checkout, 'rev-parse', 'HEAD') != sha
+                or require(checkout, 'status', '--porcelain', '--untracked-files=no')
+                or artifact_digests(checkout, profile.get('artifacts', [])) != old['artifacts']):
+            raise Blocked('validated checkout or artifacts changed; do not replay this release')
+        if old['phase'] == 'complete':
+            verify_completed(checkout, profile, journal)
+            return {'already_complete': True}
+    else:
+        if core.out(repo, 'rev-parse', 'HEAD') != sha:
+            raise Blocked('run --landed from the checked-out landed SHA')
+        if Path(profile['path']).resolve() == (repo / 'ship.toml').resolve() and (
+                not core.ok(repo, 'ls-files', '--error-unmatch', 'ship.toml')
+                or not core.ok(repo, 'diff', '--quiet', 'HEAD', '--', 'ship.toml')):
+            raise Blocked('land the reviewed ship.toml before deploying')
+        journal.data = {}
+        journal.save(run_id='ship-' + uuid.uuid4().hex[:16], landed=sha, phase='validating',
+                     profile_digest=profile['digest'], main=main, remote=remote, operations={})
+        checkout = validate(repo, profile, journal)
+    if frozen():
+        raise Blocked('release frozen during validation')
+    journal.save(remote_check=confirm(), phase='releasing', blocker='')
+    finish(checkout, profile, journal)
+    journal.save(phase='complete', completed_at=time.time(), external_targets=profile.get('external_targets', []))
+    return {}
+
+
+def release_plan(repo, result, old):
+    """Summarize local evidence without copying file lists or command arguments."""
+    inv, profile = result['inventory'], result['profile']
+    deploy = profile.get('deploy', {})
+    targets = {}
+    if deploy.get('mode', 'none') != 'none':
+        targets['deploy'] = deploy.get('name') or deploy['mode']
+    for n, row in enumerate(profile.get('publish', [])):
+        targets[f'publish-{n}'] = row.get('name', row['argv'][0])
+    work = [{'path': t['path'], 'branch': t['branch'] or t['head'], 'changes': len(t['commit']),
+             'excluded': {k: len(v) for k, v in t['excluded'].items()}}
+            for t in inv['worktrees'] if t['state'] or not t['branch']]
+    last = {k: old[k] for k in ('phase', 'landed', 'blocker', 'external_targets') if old.get(k)}
+    last['operations'] = {k: 'verified' if v.get('verified') else v.get('status')
+                          for k, v in old.get('operations', {}).items()}
+    blockers = result['blockers']
+    if frozen():
+        blockers.append('release frozen; inspect the CI freeze file')
+    squash = prior_squash(repo, old, inv['remote'], inv['main'])
+    if squash:
+        last = {'phase': 'prior squash confirmed', 'commit': squash, 'pr': old['pr_number']}
+        next_step = 'review changes and release coverage'
+    elif old and old.get('phase') != 'complete':
+        if old.get('operations') and old.get('profile_digest') != profile.get('digest'):
+            blockers.append('profile changed during release; reconcile the saved run')
+        next_step = 'resume' if old.get('landed') else 'inspect legacy journal'
+    elif not profile:
+        next_step = 'review discovered targets and configure any missing releases'
+    else:
+        next_step = 'review changes and release coverage'
+    return {'mode': 'plan', 'destination': inv['remote'] + '/' + inv['main'],
+            'refs': len(inv['sources']), 'worktrees': len(inv['worktrees']), 'work': work,
+            'missing': inv['missing'], 'discovered': result['deploy_hints'], 'targets': targets,
+            'external': profile.get('external_targets', []), 'last': last if old else None,
+            'next': 'resolve blockers' if blockers else next_step,
+            'blockers': blockers, 'warnings': result['warnings']}
+
+
 def repository_release(repo: Path | None, apply=False, resume=False, status_only=False,
-                       filename='', note='', new_release=False) -> dict:
+                       filename='', note='', new_release=False, landed=None, brief=False) -> dict:
     result = {'mode': 'repository', 'blockers': [], 'warnings': []}
     if repo is None:
         return {**result, 'blockers': ['not in a Git repository']}
@@ -193,21 +324,38 @@ def repository_release(repo: Path | None, apply=False, resume=False, status_only
         if status_only:
             return {**result, 'journal': journal.read(), 'journal_path': str(journal.path)}
         profile = load_profile(repo, filename)
-        main = profile.get('main', 'main')
         remote = profile.get('remote') or core.destination(repo, core.out(repo, 'branch', '--show-current'))[0]
         if not remote or remote == '.':
             raise Blocked('no unambiguous remote; agent must resolve the repository release destination')
-        result.update(profile=profile, check_candidates=discover(repo), deploy_hints=core.deploy_hints(repo))
+        main = profile.get('main') or core.out(
+            repo, 'symbolic-ref', '--short', f'refs/remotes/{remote}/HEAD').removeprefix(f'{remote}/') or 'main'
+        if brief and apply:
+            raise Blocked('release plan is read-only')
         if not apply:
-            result['inventory'] = inventory(repo, remote, main)
+            result.update(profile=profile, check_candidates=discover(repo), deploy_hints=core.deploy_hints(repo))
+            result['inventory'] = inventory(repo, remote, main, planning=profile.get('integration') == 'landed')
+            if result['inventory']['missing']:
+                result['warnings'].append('Review missing worktree tips in inventory.missing before landing; nothing pruned')
             result['needs_profile'] = not bool(profile)
-            return result
+            return release_plan(repo, result, journal.read()) if brief else result
+        if frozen():
+            raise Blocked('release frozen; inspect the CI freeze file')
         if not profile:
             raise Blocked('agent must derive a reviewed release profile from project docs; no user check-in is needed')
         if not profile['checks']:
             raise Blocked('release profile needs the required project checks; agent must derive them autonomously')
         with locked(repo):
             old = journal.read()
+            if resume and old.get('landed'):
+                landed = old['landed']
+            if landed is not None:
+                extra = release_landed(repo, profile, journal, remote, main, landed, resume)
+                pending = profile.get('external_targets', [])
+                return {**result, **extra, 'verified': not pending, 'sha': landed,
+                        'profile_verified': True, 'pending': pending,
+                        'journal': journal.data, 'journal_path': str(journal.path)}
+            if profile.get('integration') == 'landed':
+                raise Blocked('land via ci ship first, then use --landed with the full remote SHA')
             if resume:
                 if not old:
                     raise Blocked('no release journal exists to resume')
@@ -273,7 +421,7 @@ def repository_release(repo: Path | None, apply=False, resume=False, status_only
                     sources = {s['sha']: s for s in [*journal.data['sources'], *gathered['sources']]}
                     journal.save(sources=list(sources.values()), inventory=gathered)
                 merge_sources(main_path, journal.data['sources'], journal)
-                if core.inspect(main_path, main)['buckets']['commit']:
+                if core.local_changes(main_path)['buckets']['commit']:
                     current = inventory(main_path, remote, main)
                     snapshot(next(t for t in current['worktrees'] if Path(t['path']) == main_path), remote, note, journal)
                 checkout = validate(main_path, profile, journal)
@@ -281,7 +429,7 @@ def repository_release(repo: Path | None, apply=False, resume=False, status_only
                     path = Path(tree['path'])
                     if path == main_path:
                         continue
-                    if core.out(path, 'rev-parse', 'HEAD') != tree['head'] or core.inspect(path, main)['buckets']['commit']:
+                    if core.out(path, 'rev-parse', 'HEAD') != tree['head'] or core.local_changes(path)['buckets']['commit']:
                         raise Blocked('source worktree changed during validation; resume to collect the new work before pushing')
                 current = inventory(repo, remote, main)
                 if any(not core.ok(main_path, 'merge-base', '--is-ancestor', source['sha'], journal.data['validated_sha'])
@@ -315,7 +463,7 @@ def repository_release(repo: Path | None, apply=False, resume=False, status_only
                     followup = str(exc)
                 else:
                     raise
-            if core.out(main_path, 'rev-parse', 'HEAD') != journal.data['validated_sha'] or core.inspect(main_path, main)['buckets']['commit']:
+            if core.out(main_path, 'rev-parse', 'HEAD') != journal.data['validated_sha'] or core.local_changes(main_path)['buckets']['commit']:
                 followup = 'main gained work during release'
             # Every captured tip must remain reachable from the final main commit.
             if not all(core.ok(main_path, 'merge-base', '--is-ancestor', s['sha'], journal.data['validated_sha'])
@@ -335,7 +483,7 @@ def repository_release(repo: Path | None, apply=False, resume=False, status_only
     except (Blocked, OSError, ValueError, subprocess.TimeoutExpired) as exc:
         message = str(exc) if isinstance(exc, Blocked) else f'{type(exc).__name__}; inspect Git and journal state before retrying'
         result['blockers'].append(message)
-        if journal.data:
+        if apply and journal.data:
             # The release context may have released its lock while unwinding.
             # Never overwrite another process's newer journal in that interval.
             try:

@@ -1,0 +1,1 @@
+Use when integrating GSAP into Vue, Svelte or other non-React frameworks. Manage component lifecycles, scoped selectors, cleanup and server rendering.

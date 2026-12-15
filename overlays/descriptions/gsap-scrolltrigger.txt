@@ -1,0 +1,1 @@
+Use when creating or debugging scroll-linked GSAP animations with ScrollTrigger, including pinning, scrubbing, start and end positions and refresh behavior.

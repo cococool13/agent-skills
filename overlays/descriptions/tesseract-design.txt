@@ -1,0 +1,1 @@
+Use when creating editable static Tesseract designs and rendering PNGs for posters, social graphics, slides, diagrams and other visual layouts.

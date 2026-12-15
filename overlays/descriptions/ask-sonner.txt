@@ -1,0 +1,1 @@
+Use when installing Sonner in React or implementing toasts, including promise states, updates, dismissal, styling, placement and accessibility.
