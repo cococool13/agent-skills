@@ -50,6 +50,17 @@ class ParseInvocationTests(unittest.TestCase):
         res = self.mod.classify(["--implement", "--report-only"])
         self.assertEqual(res["mode"], "report-only")
 
+    def test_review_objects_are_not_edit_requests(self):
+        for request in ("review this fix", "review the implementation", "audit patches",
+                        "src/fix.ts", "explain how to fix this", "review the patch"):
+            with self.subTest(request=request):
+                self.assertEqual(self.mod.classify(request.split())["mode"], "report-only")
+
+    def test_review_and_repair(self):
+        for request in ("review and fix the bug", "please apply the patch", "implement changes"):
+            with self.subTest(request=request):
+                self.assertEqual(self.mod.classify(request.split())["mode"], "implement-locally")
+
     def test_natural_language_fix_enables_implement_locally(self):
         res = self.mod.classify(["fix", "src/auth.ts"])
         self.assertEqual(res["mode"], "implement-locally")

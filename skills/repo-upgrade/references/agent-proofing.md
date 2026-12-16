@@ -35,7 +35,7 @@ does before relying on it. Add it at the path that agent reads (e.g.
 `.claude/skills/verify/SKILL.md`) with:
 
 1. Run the checks the project has (tests, typecheck, lint, the rule
-   checker). If one fails, stop and say exactly where.
+   checker). For failures, block the commit, fix authorized issues and rerun the checks. Report unresolved failures with evidence.
 2. Review the staged change: one-line summary; prioritize behavior changes,
    data loss and missing edge-case tests; each finding gives the triggering
    input, expected and actual behavior. Only problems you can point to in the

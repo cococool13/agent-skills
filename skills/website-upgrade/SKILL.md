@@ -16,9 +16,9 @@ Read this file and `references/00-run-contract.md` first. Load a module referenc
 
 Run folder: `~/.website-upgrade/<repo>/run-<N>/` (or `.website-upgrade/run-<N>/` in scratch if home is not writable). Arguments: `$ARGUMENTS`.
 
-Follow `references/00-run-contract.md` for invocation parsing, modes (`report-only` default, `implement-locally` on exact `--implement`), depth budgets, never-list, dirty-tree/failed-fix handling, `STALE` resume checks, and the 5-core-file + on-demand module-file evidence contract (`run-meta.json`, `map.md`, `coverage.md`, `evidence.md`, `findings.json`).
+Follow `references/00-run-contract.md` for invocation parsing, modes (report by default, implement locally on a clear fix request or exact implementation flag), depth, never-list, dirty-tree/failed-fix handling, `STALE` resume checks, and the 5-core-file + on-demand module-file evidence contract (`run-meta.json`, `map.md`, `coverage.md`, `evidence.md`, `findings.json`).
 
-1. `python3 scripts/parse_invocation.py -- $ARGUMENTS --out <run>/invocation.json`
+1. `python3 scripts/parse_invocation.py --out <run>/invocation.json -- $ARGUMENTS`
 2. `python3 scripts/fingerprint_run.py <repo> --merge-json <run>/invocation.json --out <run>/run-meta.json`
 3. `python3 scripts/check_adapters.py --out <run>/adapters.json`
 4. Before reporting: `python3 scripts/validate_findings.py <run>/findings.json`
