@@ -1,6 +1,6 @@
 ---
 name: repo-upgrade
-description: "Use to fix a whole repo end to end (bugs, security, perf, CI, agent-proofing) and ship one draft PR, or /repo-upgrade. For report-only iOS/Mac/web audits use *-upgrade."
+description: "Use to fix a whole repo end to end (bugs, security, perf, CI, agent-proofing) with an optional draft PR, or /repo-upgrade. For report-only iOS/Mac/web audits use *-upgrade."
 disable-model-invocation: true
 user-invocable: true
 argument-hint: "[path or area] [--audit-only] [--quick | --deep] [--no-security]"
@@ -12,7 +12,7 @@ license: MIT
 Conductor for a full-repo upgrade: runs `ponytail-audit`, Cloudflare
 `security-audit`, deterministic scanners, and `ponytail-debt`, verifies every
 claim, fixes provably safe issues, turns repo rules into checks, self-reviews,
-and ships one draft PR.
+and delivers verified changes locally. Open one draft PR when authorized.
 
 Arguments: `$ARGUMENTS`. A path/area narrows every lane. `--audit-only` stops
 after verification and reports (default when asked only to audit/review).
@@ -37,7 +37,7 @@ see [references/tools.md](references/tools.md).
 | 5 Fix | `ponytail` ladder, fail-then-pass tests | themed commits |
 | 6 Agent-proof | rules as checks, strictness | checker + test wired into gate |
 | 7 Self-review | `ponytail-review` by fresh agent | `self-review.md` |
-| 8 Ship + report | one draft PR, CI watch | PR, owner summary |
+| 8 Ship + report | report and any authorized draft PR | evidence, CI status if published |
 
 ## 0. Ground rules
 
@@ -51,7 +51,7 @@ see [references/tools.md](references/tools.md).
   pushing/opening a PR unless asked for fixes and a PR.
 - Never probe live/shared systems or spend paid quota. Uncompiled/untested code
   gets only mechanically safe edits; report the rest as "needs `<toolchain>`".
-- Stop rule: revert and report any fix that fails twice instead of a third try.
+- If a fix fails, diagnose the cause and rerun the failing check. A repeated failure calls for testing the premise and changing approach. Isolate blocked fixes and continue independent work.
 
 ## 1. Preflight (read-only)
 
@@ -123,10 +123,9 @@ lane-found security claim goes to a fresh refuter; from Cloudflare take only
   and tests without leaving active violations.
 - **Self-review:** strip diff slop (`deslop` if present), then spawn a fresh
   agent to run `ponytail-review` on `git diff <base>...HEAD` (plus
-  `differential-review` if present). Fix Must items, rerun the gate, repeat at
-  most once, save `self-review.md`.
+  `differential-review` if present). Resolve Must items and rerun affected checks until verified or blocked. Record evidence in `self-review.md`.
 - **Ship & report:** rerun full baseline (counts >= baseline), commit in small
-  themed batches on a new branch, open one draft PR per
+  themed batches on a new branch. When authorized, open one draft PR per
   [references/report.md](references/report.md), and watch CI. Lead the owner
   report with the outcome, decisions needed, unverified gaps, and links to PR,
   `findings.md`, and `REPORT.md`.

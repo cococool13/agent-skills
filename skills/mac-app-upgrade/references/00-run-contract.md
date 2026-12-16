@@ -7,26 +7,26 @@ This contract governs invocation parsing, modes, safety rules, run folders, resu
 Run helpers from the skill root; do not load their source unless changing them:
 
 - `python3 scripts/validate_skill.py` — check frontmatter, reference links, and required files
-- `python3 scripts/parse_invocation.py -- $ARGUMENTS --out <run>/invocation.json` — classify mode, depth, scoped path, and unknown or suspicious safety flags
+- `python3 scripts/parse_invocation.py --out <run>/invocation.json -- $ARGUMENTS` — classify mode, depth, scoped path, and unknown or suspicious safety flags
 - `python3 scripts/fingerprint_run.py <repo> --merge-json <run>/invocation.json --out <run>/run-meta.json` — fingerprint target and merge parsed args in one step
 - `python3 scripts/check_adapters.py --out <run>/adapters.json` — detect optional companion skills and local tools
 - `python3 scripts/validate_findings.py <run>/findings.json` — validate findings against `references/evidence.schema.json` before reporting
 
 ## Parse arguments
 
-Obey `parse_invocation.py` output (`mode`, `depth`, `scopedPath`, `unknownFlags`, `suspiciousSafetyFlags`).
+Use the parsed mode, depth, scope and flag warnings. Keep review-only requests read-only even if a keyword suggests edits. For clear repair requests in unsupported phrasing, pass `--implement` explicitly. Preserve all safety flags.
 
 | Input | What to do |
 | --- | --- |
 | No mode flag | `report-only` |
 | Exact `--implement` or `--implement-locally` | `implement-locally` (no extra fix wording required) |
-| Natural-language fix/apply/implement without negation or safety-flag issue | `implement-locally` |
+| Direct fix, apply, implement or patch request without negation or conflicting flags | `implement-locally` |
 | Negated phrasing (`do not implement anything`) | `report-only` |
 | `--report-only` and `--implement` together | `report-only`, and note the conflict |
 | Unknown flag | Record it; continue with defaults |
 | Misspelled `--implement` (`--impl`, `-implement`, `--implment`) | `report-only`; never enable mutation |
 | Misspelled `--report-only` (`-report-only`, `--audit-only`) | `report-only` |
-| `--deep` with no budget | State a sitting budget first; list leftover work |
+| `--deep` with no budget | Complete the scoped inventory and risk assessment. Report gaps |
 | Missing toolchain later | Record the gap; never claim an unrun check passed |
 
 A misspelled safety flag never silently enables implement mode, even if other words look like a fix request.
@@ -61,9 +61,9 @@ Authorized local defensive tests (swapped fixture ids, invalid HMAC, stale times
 
 ## Dirty tree and failed fixes
 
-Record uncommitted files in `run-meta.json`. In `implement-locally` mode, never overwrite dirty files you did not create in this run; stop and report the overlap.
+Record uncommitted files in `run-meta.json`. In `implement-locally` mode, never overwrite dirty files you did not create in this run; isolate the overlap, continue independent work and report any unresolved conflict.
 
-A fix that fails twice is stopped. Save the attempted diff and failing output in the run folder, then revert only the isolated changes you made for that fix. Never `reset --hard` or discard unrelated user edits.
+For authorized fixes, reproduce the defect, correct its cause and rerun the failing check and affected flows. If the failure repeats, test the assumption behind the fix and change approach. When blocked, save the attempted diff and sanitized failure evidence, undo only your isolated unsuccessful edits and continue independent work.
 
 ## Run folder, fingerprint, and resume
 
@@ -108,8 +108,8 @@ Use an adapter only if `adapters.json` lists it; otherwise proceed with this ski
 
 ## Stop and report
 
-Stop when the chosen depth's gates are met, the budget is spent, or later passes add no new reachable failure. Report saturation rather than inventing work.
+Finish when the selected checks and requested outcomes are verified. End exploratory passes when they yield no new reachable failures. If an explicit limit or blocker prevents completion, identify the unmet criteria and evidence.
 
-Lead with the outcome and the one thing the owner must do, then findings by area (each with case and evidence type), then decisions, then what was not checked.
+Report the outcome, evidence for each finding, remaining gaps and any decision only the owner can make.
 
 In `implement-locally` mode, commit only if the user asked for commits, in small themed batches on the new branch. Each fixed bug names its guard on a `Rule:` line (test or lint name, or `Rule: none (<reason>)` for typos).
