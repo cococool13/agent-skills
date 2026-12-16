@@ -22,8 +22,12 @@ REPORT_FLAGS = {"--report-only"}
 DEPTH_FLAGS = {"--quick": "quick", "--standard": "standard", "--deep": "deep"}
 KNOWN = set(IMPLEMENT_FLAGS) | set(REPORT_FLAGS) | set(DEPTH_FLAGS)
 
-IMPLEMENT_WORD = re.compile(
-    r"\b(fix|fixes|fixed|apply|implement|implementation|patch|patches)\b",
+# A keyword can be a review subject or filename. Require an action clause.
+IMPLEMENT_WORD = re.compile(r"(?:fix|apply|implement|patch)", re.I)
+IMPLEMENT_REQUEST = re.compile(
+    r"(?:^|[,;.!?]\s+|\b(?:and|then)\s+)"
+    r"(?:(?:please|also|can you|could you|i want you to)\s+)*"
+    r"(?:fix|apply|implement|patch)(?=\s|$|[.!?]$)",
     re.I,
 )
 # "upgrade" is the skill name and must not imply mutation.
@@ -90,7 +94,7 @@ def classify(tokens: list[str]) -> dict:
     has_report = any(f in REPORT_FLAGS for f in flags)
     has_implement = any(f in IMPLEMENT_FLAGS for f in flags)
     joined_positionals = " ".join(positionals)
-    nl_implement = bool(IMPLEMENT_WORD.search(NEGATED_IMPLEMENT.sub(" ", joined_positionals)))
+    nl_implement = bool(IMPLEMENT_REQUEST.search(joined_positionals) and not NEGATED_IMPLEMENT.search(joined_positionals))
 
     notes: list[str] = []
     if has_report and has_implement:

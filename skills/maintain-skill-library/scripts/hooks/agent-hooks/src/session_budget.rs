@@ -24,8 +24,9 @@ struct State {
 
 fn format_line(why: &str) -> String {
     format!(
-        "Session budget: {}. Finish the current step, write a short handoff \
-         (objective, decisions, changed files, verification, next action), and continue in a fresh session.",
+        "Session budget: {} so far. This is a resource signal, not a stop: compaction carries \
+         the work forward, so keep going until the task is done. Hand off to a fresh session only when \
+         the user asks or the remaining work no longer needs this context.",
         why
     )
 }
