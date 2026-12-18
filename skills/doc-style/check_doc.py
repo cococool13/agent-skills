@@ -34,15 +34,88 @@ except ModuleNotFoundError:  # no python-docx here: run again under uv, which re
 import re, json, zipfile, colorsys, argparse, os, tempfile, statistics
 from lxml import etree
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+from md_parser import load_spec, contrast_ratio, smarten, host_of, NUMBERED  # ty: ignore[import-not-found]
+
+SPEC_DATA = load_spec()
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 NS = {"w": W}
 q = lambda t: "{%s}%s" % (W, t)
 
-ALLOWED_FONTS = {"EB Garamond"}
-ACCENT = "7B2D26"   # links only
-SIZES = {"body": 12.5, "title": 34, 1: 20, 2: 15, 3: 13}   # pt, GUIDE.md section 4
-# ink, grey, oxblood (links only), hairline, white/auto
-ALLOWED_COLORS = {"141414", "1A1A1A", "58554F", "7B2D26", "D8D8D4", "FFFFFF", "000000", "AUTO"}
+ALLOWED_FONTS = {SPEC_DATA["fonts"][r]["family"] for r in ("body", "heading", "mono")}
+ACCENT = SPEC_DATA["colors"]["accent"].upper()   # links only
+SIZES = {
+    "body": SPEC_DATA["styles"]["Normal"]["size_pt"],
+    "title": SPEC_DATA["styles"]["Title"]["size_pt"],
+    1: SPEC_DATA["styles"]["Heading 1"]["size_pt"],
+    2: SPEC_DATA["styles"]["Heading 2"]["size_pt"],
+    3: SPEC_DATA["styles"]["Heading 3"]["size_pt"],
+}
+ALLOWED_COLORS = {c.upper() for c in SPEC_DATA["allowed_colors"]}
+
+GENERIC_HEADINGS = {
+    "overview", "background", "introduction", "intro", "summary", "conclusion",
+    "details", "context", "next steps", "discussion", "notes", "misc", "other",
+    "general", "information", "results", "findings", "analysis", "methodology",
+}
+PASSIVE_RE = re.compile(r"\b(?:is|are|was|were|be|been|being)\s+(?:[a-z]+ly\s+)?[a-z]{3,}(?:ed|en|wn|ht|pt|lt)\b", re.I)
+
+
+def _syllables(word):
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if not w:
+        return 0
+    if len(w) <= 3:
+        return 1
+    w = re.sub(r"(?:es|ed|e)$", "", w)
+    groups = re.findall(r"[aeiouy]+", w)
+    return max(1, len(groups))
+
+
+def flesch_kincaid_grade(text, n_sents):
+    words = re.findall(r"[A-Za-z]+", text)
+    if not words or not n_sents:
+        return 0.0
+    syls = sum(_syllables(w) for w in words)
+    return round(0.39 * (len(words) / n_sents) + 11.8 * (syls / len(words)) - 15.59, 1)
+
+
+def fix_markdown(md_text):
+    """Deterministically repair mechanical typography & structure in Markdown outside code."""
+    lines = md_text.replace("\r\n", "\n").split("\n")
+    out, in_code, fixes = [], False, 0
+    bare_url_re = re.compile(r"(?<!\]\()(?<!<)(https?://[^\s)>]+)")
+    for line in lines:
+        s = line.strip()
+        if s.startswith("```"):
+            in_code = not in_code
+            out.append(line)
+            continue
+        if in_code:
+            out.append(line)
+            continue
+        if re.fullmatch(r"(-{3,}|\*{3,}|_{3,}|={3,})", s):
+            fixes += 1
+            continue
+        # Strip numbered headings ("## 1. Overview" -> "## Overview"), keep years ("## 2026 budget")
+        hm = re.match(r"^(#{2,4}\s+)(.*)$", line)
+        if hm and re.match(NUMBERED, hm.group(2)):
+            line = hm.group(1) + re.sub(NUMBERED, "", hm.group(2))
+            fixes += 1
+        # Split on inline code spans so code is never touched
+        parts = re.split(r"(`[^`]+`)", line)
+        for i in range(0, len(parts), 2):
+            seg = parts[i]
+            new_seg = bare_url_re.sub(lambda m: f"[{host_of(m.group(1))}]({m.group(1)})", seg)
+            new_seg = re.sub(r"(?<=\S)  +(?=\S)", " ", new_seg)
+            new_seg = smarten(new_seg)
+            if new_seg != seg:
+                fixes += 1
+                parts[i] = new_seg
+        out.append("".join(parts))
+    fixed = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip() + "\n"
+    return fixed, fixes
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u260F\u2613-\u27BF\u2B50\u2B06\u2705\u274C\u2728\u2764\uFE0F\u200D]")
 CHECKBOX = re.compile("[\u2610-\u2612]")
 LABEL_END = re.compile(r"[:.\u2014-]\s*$")
@@ -133,21 +206,35 @@ def as_docx(path, a=None):
         text, found = build_html.html_to_md(text); smart = False   # check the page as written: its quotes, heading numbers and bare URLs
         if a is not None: HTML_FINDINGS.extend(found + ([] if a.brand else build_html.lint_html(open(path, encoding="utf-8").read(), a.allow_font, a.allow_color)))
     out = os.path.join(tempfile.mkdtemp(), os.path.basename(path) + ".docx")
-    build_docx.build(text, out, smart=smart, keep_numbers=not smart, linkify=smart)
+    preset = getattr(a, "preset", "long-read") if a is not None else "long-read"
+    build_docx.build(text, out, smart=smart, keep_numbers=not smart, linkify=smart, preset=preset)
     return out
 
 def main():
+    global SPEC_DATA, SIZES
     ap = argparse.ArgumentParser()
     ap.add_argument("docx", nargs="?"); ap.add_argument("--json", action="store_true")
     ap.add_argument("--list-words", action="store_true", help="print every banned word, stock word and phrase the checker knows, then exit")
     ap.add_argument("--copy-skip-tables", action="store_true", help="ignore text inside tables for the copy checks (e.g. prompts quoted in boxes)")
     ap.add_argument("--original", help="the document before the cut pass (.docx or .md), to report the cut ratio")
     ap.add_argument("--type", choices=["narrative", "reference", "auto"], default="auto")
+    ap.add_argument("--preset", choices=["long-read", "brief", "spec"], default="long-read", help="typographic preset from spec.json")
+    ap.add_argument("--outline", action="store_true", help="print only the NN/G layer-cake outline (Title + headings + section word counts)")
+    ap.add_argument("--fix", action="store_true", help="deterministically auto-fix mechanical typography/structure in a .md file")
+    ap.add_argument("--out", help="output path for --fix (defaults to stdout)")
     ap.add_argument("--brand", action="store_true", help="keep another organisation's brand: skip font, color, fill, table-grid and margin rules")
     ap.add_argument("--allow-word", action="append", default=[], help="a banned word used in its literal, technical sense")
     ap.add_argument("--candidates", action="store_true", help="list the paragraphs most worth cutting")
     ap.add_argument("--allow-font", action="append", default=[]); ap.add_argument("--allow-color", action="append", default=[])
     a = ap.parse_args()
+    SPEC_DATA = load_spec(preset=a.preset)
+    SIZES = {
+        "body": SPEC_DATA["styles"]["Normal"]["size_pt"],
+        "title": SPEC_DATA["styles"]["Title"]["size_pt"],
+        1: SPEC_DATA["styles"]["Heading 1"]["size_pt"],
+        2: SPEC_DATA["styles"]["Heading 2"]["size_pt"],
+        3: SPEC_DATA["styles"]["Heading 3"]["size_pt"],
+    }
     if a.list_words:
         print("ERROR words:", " ".join(sorted(BANNED_WORDS)))
         print("\nWARN, literal sense allowed (pass --allow-word):", " ".join(LITERAL_WORDS))
@@ -157,6 +244,16 @@ def main():
         print("\nERROR phrases (regex):"); [print("  ", r if isinstance(r, str) else r[0]) for r in BANNED_PHRASES]
         return 0
     if not a.docx: ap.error("a .docx, .md or .html file is required")
+    if a.fix:
+        if not a.docx.lower().endswith((".md", ".markdown", ".txt")):
+            sys.exit("--fix operates on .md/.txt drafts")
+        fixed, nfix = fix_markdown(open(a.docx, encoding="utf-8").read())
+        if a.out:
+            open(a.out, "w", encoding="utf-8").write(fixed)
+            print(f"Applied {nfix} mechanical fix(es) -> {a.out}", file=sys.stderr)
+        else:
+            sys.stdout.write(fixed)
+        return 0
     fonts_ok = ALLOWED_FONTS | set(a.allow_font); colors_ok = ALLOWED_COLORS | {c.upper() for c in a.allow_color}
     shown = a.docx
     a.docx = as_docx(a.docx, a)
@@ -200,9 +297,18 @@ def main():
         for sid in used:
             if sid in styles: note_font(styles[sid], "style " + style_name(sid))
     bad = {} if a.brand else {f: w for f, w in fonts.items() if f not in fonts_ok}
-    if not fonts and not a.brand: add("error", "font", "no font is set anywhere, so the file opens in the app default; only EB Garamond")
+    if not fonts and not a.brand: add("error", "font", f"no font is set anywhere, so the file opens in the app default; only {', '.join(sorted(ALLOWED_FONTS))}")
     for f, w in sorted(bad.items()):
         add("error", "font", f"font \"{f}\" is not allowed (used in {', '.join(sorted(w))[:80]}); only {', '.join(sorted(fonts_ok))}")
+    # embedded fonts check (for real .docx deliverables; warns if missing so Google Docs exports still pass)
+    if not a.brand and shown.lower().endswith(".docx"):
+        ft_xml = load(zf, "word/fontTable.xml")
+        has_embed = ft_xml is not None and any(
+            ft_xml.find(f".//w:{tag}", NS) is not None
+            for tag in ("embedRegular", "embedBold", "embedItalic", "embedBoldItalic")
+        )
+        if not has_embed:
+            add("warn", "embedded-fonts", "no embedded fonts in word/fontTable.xml; rebuild with build_docx.py (without --no-embed) for portable Word/LibreOffice rendering")
 
     # ---- colors
     cols = {}
@@ -226,6 +332,12 @@ def main():
     for c, w in sorted({} if a.brand else cols.items()):
         if c.startswith("HIGHLIGHT:"):
             add("error", "color", f"highlight {c[10:]} used ({', '.join(sorted(w))[:60]})"); continue
+        # WCAG 2.2 SC 1.4.3 contrast floor (>= 4.5:1) for any text color on white background
+        is_text_color = any("(border)" not in x and "(fill)" not in x for x in w)
+        if is_text_color and re.fullmatch(r"[0-9A-F]{6}", c) and c != SPEC_DATA["colors"]["background"].upper():
+            cr = contrast_ratio(c, SPEC_DATA["colors"]["background"].upper())
+            if cr < SPEC_DATA["wcag_contrast_min"]:
+                add("error", "contrast", f"#{c} has contrast {cr:.2f}:1 on white (WCAG 2.2 AA requires >= {SPEC_DATA['wcag_contrast_min']}:1) in {', '.join(sorted(w))[:60]}")
         if c in colors_ok: continue
         hn = hue_name(c) if re.fullmatch(r"[0-9A-F]{6}", c) else None
         sev, extra = ("error", f" ({hn} is banned)") if hn else ("error", " (off palette)")
@@ -381,14 +493,27 @@ def main():
     if big: add("warn", "table-size", f"{len(big)} table(s) with more than 12 rows; consider a list or splitting it")
     if len(tables) > 4: add("warn", "table-count", f"{len(tables)} tables; a table is for comparing, not for storing prose")
 
-    # page margins (info)
+    # page margins (driven by spec.json)
     sp = body.find(".//w:sectPr/w:pgMar", NS)
     if sp is not None and not a.brand:
+        m_cfg = SPEC_DATA["page"]["margin_in"]
         for k in ("top", "bottom", "left", "right"):
-            v = sp.get(q(k)); want = 1800 if k in ("left", "right") else 1440
+            v = sp.get(q(k)); want = int(round(m_cfg[k] * 1440))
             if v and abs(int(v) - want) > 120: add("warn", "margins", f"{k} margin is {int(v)/1440:.2f} in; the style uses {want/1440:.2f} in"); break
 
-    # type sizes (GUIDE.md section 4): body 12.5 pt, Title 34, Heading 1 to 3 at 20, 15 and 13
+    # heading spacing asymmetry (more space above than below for Gestalt proximity)
+    if sty is not None and not a.brand:
+        for hid in ("Heading1", "Heading2", "Heading3"):
+            hs = styles.get(hid)
+            if hs is None: continue
+            spc = hs.find("w:pPr/w:spacing", NS)
+            if spc is not None:
+                bef = int(spc.get(q("before"), "0"))
+                aft = int(spc.get(q("after"), "0"))
+                if bef <= aft:
+                    add("warn", "heading-spacing", f"{style_name(hid)} has space_before ({bef/20:g} pt) <= space_after ({aft/20:g} pt); headings need more space above than below")
+
+    # type sizes (from spec.json)
     if not a.brand:
         dflt = next((sid for sid, s in styles.items() if s.get(q("type")) == "paragraph" and s.get(q("default")) in ("1", "true")), "Normal")
         dd_sz = sty.find("w:docDefaults/w:rPrDefault/w:rPr/w:sz", NS) if sty is not None else None
@@ -413,7 +538,8 @@ def main():
                     if n: z = run_sz(r, p); out_[z] = out_.get(z, 0) + n
             return out_
         is_title = lambda p: "title" in style_name(pstyle(p)).lower() and "subtitle" not in style_name(pstyle(p)).lower()
-        bt = tally_sz([p for p in paras if not in_table(p) and not level(p) and not is_title(p)])
+        is_code_p = lambda p: style_name(pstyle(p)).lower() == "code"
+        bt = tally_sz([p for p in paras if not in_table(p) and not level(p) and not is_title(p) and not is_code_p(p)])
         if bt:
             dom = max(bt, key=bt.get)
             if dom != SIZES["body"]: add("error", "size", f"body text is {dom:g} pt; the style sets {SIZES['body']:g} pt")
@@ -620,9 +746,21 @@ def main():
         add("warn", "bare-list", "list of bare phrases; write full sentences or cut the list")
     if re.search(r"(?<!\w)#[A-Za-z]\w+", all_text): add("warn", "hashtag", "hashtags in a document")
 
-    # --- typography Docs can do
-    def code_like(p): return "quote" in style_name(pstyle(p)).lower() and bool(re.search(r"\{|^\s*(python3?|soffice|\$) |^\s*[a-z_]+:\s", text_of(p)))
-    plain = " ".join(text_of(p) for p in paras if not code_like(p))
+    # --- typography Docs can do (skip Code paragraphs and inline mono runs)
+    mono_fam = SPEC_DATA["fonts"]["mono"]["family"]
+    def code_like(p):
+        sn = style_name(pstyle(p)).lower()
+        return sn == "code" or ("quote" in sn and bool(re.search(r"\{|^\s*(python3?|soffice|\$) |^\s*[a-z_]+:\s", text_of(p))))
+    def non_code_text(p):
+        out_r = []
+        for r in p.iter(q("r")):
+            rf = r.find("w:rPr/w:rFonts", NS)
+            if rf is not None and (rf.get(q("ascii")) == mono_fam or rf.get(q("hAnsi")) == mono_fam):
+                out_r.append("CODE")
+                continue
+            out_r.append(text_of(r))
+        return "".join(out_r)
+    plain = " ".join(non_code_text(p) for p in paras if not code_like(p))
     sq = plain.count('"') + len(re.findall(r"(?<=\w)'|'(?=\w)", plain)) + plain.count("'")
     if sq: add("error" if sq >= 3 else "warn", "straight-quotes", f"{sq} straight quote/apostrophe mark(s); use curly quotes (\u201c \u201d \u2019)")
     rng = re.findall(r"(?<![\d\-/.:])\d{1,4}-\d{1,4}(?![\d\-/.:])", plain)
@@ -654,7 +792,7 @@ def main():
     # --- page furniture
     names = zf.namelist()
     has_pagenum = any(re.search(r"instrText[^>]*>[^<]*PAGE|fldSimple[^>]*PAGE|fldCode[^>]*PAGE", zf.read(n).decode("utf8", "ignore")) for n in names if n.startswith("word/footer"))
-    if total_words >= 1500 and not has_pagenum and not a.brand: add("warn", "page-number", "no page number in the footer; a document this long needs one")
+    if total_words >= SPEC_DATA["footer"]["min_words"] and not has_pagenum and not a.brand: add("warn", "page-number", "no page number in the footer; a document this long needs one")
     for n in names:
         if n.startswith("word/header"):
             ht = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", zf.read(n).decode("utf8", "ignore"))).strip()
@@ -679,8 +817,10 @@ def main():
             nsz = int((e if e is not None else dd).get(q("val"))) / 2 if (e is not None or dd is not None) else None
         if pw is not None and pg is not None and nsz:
             width_pt = (int(pw.get(q("w"))) - int(pg.get(q("left"), 0)) - int(pg.get(q("right"), 0))) / 20
-            cpl = width_pt / (nsz * 0.405)
-            if cpl > 92 or cpl < 55: add("warn", "measure", f"about {cpl:.0f} characters per line at {nsz:g} pt; aim for 65 to 90 (side margins of 1.25 in at 12.5 pt)")
+            cpl = width_pt / (nsz * SPEC_DATA["fonts"]["body"]["avg_char_em"])
+            lo_cpl, hi_cpl = SPEC_DATA["page"]["cpl_warn_min"], SPEC_DATA["page"]["cpl_warn_max"]
+            if cpl > hi_cpl or cpl < lo_cpl:
+                add("warn", "measure", f"about {cpl:.0f} characters per line at {nsz:g} pt; aim for {lo_cpl} to {hi_cpl} (side margins of {SPEC_DATA['page']['margin_in']['left']:g} in at {SIZES['body']:g} pt)")
 
     # --- facts kept (needs --original)
     NUM = re.compile(r"\$?\d[\d,]*(?:\.\d+)?%?")
@@ -709,8 +849,42 @@ def main():
             if miss_c: add("info", "names-dropped", f"{len(miss_c)} capitalised name(s) in the original are not in this version: " + ", ".join(miss_c[:12]))
         except Exception as e:
             add("warn", "cut-ratio", f"could not read original: {e}")
+    # --- cognitive & layer-cake comprehension checks (NN/G, readability, passive voice, BLUF)
+    generic_h = [text_of(h).strip() for h in heads if re.sub(r"[^a-z ]", "", text_of(h).strip().lower()).strip() in GENERIC_HEADINGS]
+    if len(generic_h) >= 2:
+        add("warn", "generic-heading", f"{len(generic_h)} generic topic-label heading(s), e.g. \"{generic_h[0]}\"; use descriptive claim headings for layer-cake scanning")
+    fk_grade = flesch_kincaid_grade(prose_text, len(all_sents))
+    if doc_type == "narrative" and total_words >= 200 and fk_grade > 14.5:
+        add("warn", "readability", f"Flesch-Kincaid grade is {fk_grade} (dense prose); aim for 9 to 13 on narrative docs")
+    passive_sents = sum(1 for _, s in all_sents if PASSIVE_RE.search(s))
+    passive_pct = round(passive_sents / max(len(all_sents), 1) * 100, 1)
+    if len(all_sents) >= 10 and passive_pct > 22.0:
+        add("warn", "passive-voice", f"{passive_pct:.0f}% of sentences use passive voice ({passive_sents}/{len(all_sents)}); name the actor")
+    if a.outline:
+        print(f"Layer-Cake Outline: {shown} ({total_words} words, FK grade {fk_grade})")
+        cur_w = 0
+        sections = []
+        for p in paras:
+            if "title" in style_name(pstyle(p)).lower() and text_of(p).strip():
+                sections.append((0, text_of(p).strip(), 0))
+            elif level(p):
+                if sections:
+                    sections[-1] = (sections[-1][0], sections[-1][1], cur_w)
+                cur_w = 0
+                sections.append((level(p), text_of(p).strip(), 0))
+            else:
+                cur_w += len(text_of(p).split())
+        if sections:
+            sections[-1] = (sections[-1][0], sections[-1][1], cur_w)
+        for lvl, txt, wc in sections:
+            prefix = "TITLE: " if lvl == 0 else ("  " * (lvl - 1) + f"H{lvl}: ")
+            flag_g = "  [generic]" if lvl > 0 and re.sub(r"[^a-z ]", "", txt.lower()).strip() in GENERIC_HEADINGS else ""
+            print(f"  {prefix}{txt} ({wc}w){flag_g}")
+        return 0
+
     metrics = {"type": doc_type, "headings_per_500": round(nheads / max(total_words, 1) * 500, 1), "avg_sentence": round(avg_s, 1),
-               "longest_sentence": max(slens) if slens else 0, "digits_per_100_words": round(d100, 1), "table_share": round(tbl_words / max(total_words, 1), 2), "links_per_500": round(nlinks / max(total_words, 1) * 500, 1), "list_share": round(list_share, 2)}
+               "longest_sentence": max(slens) if slens else 0, "fk_grade": fk_grade, "passive_pct": passive_pct,
+               "digits_per_100_words": round(d100, 1), "table_share": round(tbl_words / max(total_words, 1), 2), "links_per_500": round(nlinks / max(total_words, 1) * 500, 1), "list_share": round(list_share, 2)}
     add("info", "word-count", f"{total_words} words")
     add("info", "metrics", ", ".join(f"{k} {v}" for k, v in metrics.items()))
 
