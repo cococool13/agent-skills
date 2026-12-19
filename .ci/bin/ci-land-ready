@@ -2,7 +2,7 @@
 # ci-land-ready [--dry-run] [--exclude owner/repo#pr ...] [owner/repo#pr ...]
 # Mac-side autonomous PR sweeper:
 #   - Finds open non-draft PRs (or uses the explicit owner/repo#pr list)
-#   - Maps each repo to its local checkout under ~/Projects (or ~/.agents for agent-config)
+#   - Maps each repo to its local checkout under ~/src (or ~/.agents for agent-config)
 #   - Fetches the PR head ref into FETCH_HEAD (never touches the working tree)
 #   - Runs ci-risk-tier: Tier 2 stays labelled needs-cohen; Tier 0/1 proceeds
 #   - Runs ci-check on the exact commit, posts ci/just-check (solving cloud-agent 403s),
@@ -40,7 +40,7 @@ find_local_repo() {
     return 0
   fi
   local d url slug
-  for d in "$HOME/Projects"/*; do
+  for d in "$HOME/src"/*; do
     [[ -d "$d/.git" || -f "$d/.git" ]] || continue
     url="$(git -C "$d" remote get-url origin 2>/dev/null || true)"
     slug="$(sed -E 's#.*github\.com[:/]##; s#\.git$##' <<<"$url")"

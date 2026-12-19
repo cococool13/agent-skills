@@ -59,7 +59,7 @@ Use only adapters present in `adapters.json` (`skill` via Skill tool, `read-file
 | --- | --- |
 | Whole-repo conductor | `repo-upgrade --audit-only` (still run threat, state, journey, guard phases; no implicit PR) |
 | Security lane | `security-audit` (phase 3 still owns the threat sketch) |
-| Simulator pool & lighter sims | `sim-pool`, `slim-sim`, `ios-simulator-skill` |
+| Simulator pool & lighter sims | `sim-pool`, `slim-sim` |
 | iOS domain specialists | `screen-time-api-engineer`, `axiom-storekit`, `axiom-accessibility`, `swift-concurrency` |
 | Model-check a high-rank machine | `statechart` (`statechartCommand` from `adapters.json`; requires `statechartReady: true`) |
 | Diff blast radius & review | `blast-radius`, `ponytail-review`, `tdd` |

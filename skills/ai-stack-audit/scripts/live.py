@@ -76,7 +76,8 @@ class Net:
     def request(self, url, method="GET", headers=None, max_bytes=1_500_000):
         assert method in ("GET", "HEAD"), "read-only"
         self.limiter.wait()
-        self.count += 1
+        with self.limiter.lock:
+            self.count += 1
         code, hdrs, body, err = self._fetch(url, method, headers, max_bytes)
         h = {}
         for k in (hdrs.keys() if hdrs else []):
@@ -328,12 +329,12 @@ def audit_site(net, base, outdir=None, max_urls=200, max_ext=50, ext_cache=None,
     res["sitemap"] = {"url": sm_url, "status": sm["status"], "valid_xml": sm["valid_xml"], "count": len(sm["urls"]), "sample": sample,
                       "hosts": sm_hosts, "host_matches_site": (not sm_hosts) or sm_hosts == [host]}
     # --- crawl
+    base_netloc = urllib.parse.urlsplit(final).netloc
     seen, queue, pages = set(), [norm(final)], []
     for u in sm["urls"]:
-        if urllib.parse.urlsplit(u).netloc == host:
+        if urllib.parse.urlsplit(u).netloc == base_netloc:
             queue.append(norm(u))
     ext_links, issues = {}, []
-    base_netloc = urllib.parse.urlsplit(final).netloc
     time_capped = False
     while queue and len(seen) < max_urls:
         if time.monotonic() - t_start > budget_s:

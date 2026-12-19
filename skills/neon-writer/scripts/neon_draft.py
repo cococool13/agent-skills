@@ -29,8 +29,11 @@ def call_gemini_api_cli(brief, prompt):
     cli = shutil.which("gemini-api")
     if not cli:
         return None
-    cmd = [cli, "generate", "--model", MODEL, "--system", brief, "--prompt", prompt]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    cmd = [cli, "generate", "--model", MODEL, "--stream=false", "--system", brief, "--stdin"]
+    try:
+        res = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
     if res.returncode == 0 and res.stdout.strip():
         return res.stdout.strip()
     return None
@@ -62,7 +65,8 @@ def call_rest(brief, prompt, thinking_level):
         sys.stderr.write(f"Neon REST error: {type(e).__name__}\n")
         return ""
 
-    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+    candidates = data.get("candidates") or []
+    parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
     texts = [p.get("text", "") for p in parts if not p.get("thought") and p.get("text")]
     return "".join(texts).strip()
 
@@ -73,7 +77,11 @@ def main():
     ap.add_argument("--thinking", choices=["LOW", "MEDIUM"], default="MEDIUM")
     a = ap.parse_args()
 
-    prompt = open(a.prompt_file, encoding="utf-8").read() if a.prompt_file else sys.stdin.read()
+    if a.prompt_file:
+        with open(a.prompt_file, encoding="utf-8") as f:
+            prompt = f.read()
+    else:
+        prompt = sys.stdin.read()
     brief = load_brief()
 
     out = call_gemini_api_cli(brief, prompt)

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3 -I
+#!/usr/bin/env -S python3 -I
 """mcp-hashes.py - MCP tool-definition hashes for rug-pull / tool-poisoning detection.
 
 Never stores or prints tool text: only names, 16-hex SHA-256 prefixes, lengths and flag names.

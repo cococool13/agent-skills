@@ -1,69 +1,65 @@
 ---
 name: human-writing
-description: "Edit existing prose and personal messages to cut filler, remove AI tells, and keep voice. Not for code, net-new marketing copy (neon-writer), or doc layout (doc-style)."
+description: "Edit existing prose, emails, X posts, and essays to remove AI tells, avoid stiff anti-AI prose, and match a sharp human voice. Not for code, net-new marketing copy (neon-writer), or doc layout (doc-style)."
 ---
 # Human writing
 
 ## Boundaries (the prose triad)
-- **`human-writing` (this skill):** edits existing prose, notes, emails, DMs, X posts, and personal Cohen messages. Keeps voice, cuts filler, removes AI tells.
+- **`human-writing` (this skill):** edits existing prose, notes, emails, DMs, X posts, essays, and personal Cohen messages. Strips AI tells without sterilizing cadence or voice.
 - **`neon-writer`:** drafts net-new product, UI, App Store, or marketing copy via Gemini 4 Neon.
-- **`doc-style`:** owns typeset document layout, visual hierarchy, and punctuation/formatting for `.docx`, PDF, Google Docs, and HTML reports.
+- **`doc-style`:** owns typeset document layout, visual hierarchy, and formatting for `.docx`, PDF, Google Docs, and HTML reports.
 - **Code, comments, and commits:** not covered here (write directly; use `ponytail` / `ponytail-review` for code).
 
-Where Cohen's personal voice disagrees on a word, filler, or light typo, Cohen's voice wins. Run this even on drafts the user calls fine.
+Where a writer's voice sample or Cohen's personal voice disagrees with any rule below, the voice wins. Run this pass even on drafts the user calls fine.
 
-**Hard rule.** Change wording, never meaning. Every fact, name, number, price, date, link, and claim comes out unchanged or becomes a visible gap: `[need this: what]`. Never invent a number, customer, quote, anecdote, or "specific detail". Quotes, titles, names, and other people's words stay verbatim.
+**Hard rule (meaning lock).** Change wording and structure, never meaning. Every fact, name, number, price, date, link, and claim survives unchanged or becomes a visible gap: `[need this: what]`. Never invent an anecdote, number, customer, quote, or "specific detail" to sound human. Quotes, titles, names, and other people's words stay verbatim.
 
-## Why tells exist
-A model picks the choice that suits the widest reader. A person picks for one reader. Each tell is that default: a sentence that announces importance instead of adding a fact, rhythm applied by rule, an ordinary fact dressed as pivotal, formatting applied by rule, chat leftovers, or a reply that re-explains what the reader knows. Word lists age fast ("delve" dropped off sharply in 2025). The structural habits stay. Fix the structure. Don't swap synonyms.
+## Why AI prose (and "anti-AI" prose) sounds synthetic
+Models write for the widest possible reader: they set up the stage, explain what the reader already knows, hedge symmetrically, balance every paragraph to the same weight, and wrap up with a lesson.
+
+Naive "anti-AI" prompts fail for the same reason in reverse. Blanket rules ("12-20 word sentences, no fragments, no figures of speech, zero punctuation variety") turn sloppy AI prose into a sterile 14-word metronome that *also* reads like a machine. Real human writing is **asymmetric**: it starts inside shared context, spends 70% of the words on the one thing that matters, varies clause shape to match the thought, and stops when the point lands.
 
 ## The pass
-1. **Reader and ask.** One line: who reads it, what they do next. The ask goes in sentence one or two.
-2. **Facts.** List names, numbers, dates, prices, links, the ask. They all survive.
-3. **Cut first.** Delete before you rewrite. Every sentence must give the reader something they lack. Cut closers that repeat, run-ups, section intros that announce, hedges added "to be safe", and a first or last paragraph that only frames. For long documents, pair with `doc-style`.
-4. **State the point.** For each tell in [tells.md](tells.md), rewrite the sentence around its main point. Don't patch phrase by phrase. Strong tells (S): act on one sighting. Weak tells (W): act only when two or more show up in the same passage.
-5. **Write plain** (next section) and apply channel rules from [references/channels.md](references/channels.md) when targeting email, DM, X, doc, app, ad, research, or prompt copy.
-6. **Check.** Run the linter on any draft over 3 lines, then the self-check below. Read it aloud once.
+1. **Reader, shared context, and ask.** One line: who reads it, what they already know (skip it), and what they do next. For emails, DMs, and memos, the ask or answer goes in sentence one or two.
+2. **Fact lock.** List every name, number, date, price, link, and claim. All must survive.
+3. **Voice DNA (when samples exist).** Never describe voice with vague adjectives ("casual, punchy"). If you have 2+ real samples from the author, extract a quantitative profile first:
+   ```bash
+   python3 "$HOME/.agents/skills/human-writing/lint.py" --profile sample1.txt sample2.txt --out /tmp/voice.json
+   ```
+   Match its sentence-length spread, contraction rate, opener habits, and punctuation.
+4. **Cut the scaffolding first.** Delete before rewriting: framing intros, stage-setting run-ups, symmetrical "on the other hand" filler, restating the reader's prompt/thread, and wrap-up sentences that repeat the previous paragraph.
+5. **Rewrite for human cognition (not synonym swaps).** Apply the structural fixes in [tells.md](tells.md) and the six craft moves in [references/craft.md](references/craft.md):
+   - **Information gradient:** enter mid-thought at the first thing the reader lacks; stop on the last concrete fact or next step.
+   - **End-weight:** put the sharpest noun, number, or twist in the last 3-5 words of the sentence.
+   - **Clause variety over word caps:** let a complex thought unroll in a 30-word cumulative sentence, then land on a 5-word beat. Never force artificial 12-20 word uniformity (except strict 20-word UI microcopy in `app`).
+   - **Epistemic asymmetry:** commit to the point before adding a caveat; only keep a caveat that changes what the reader does.
+   - **Concrete anchoring:** keep real numbers, exact nouns, and earned concrete images from the source; kill dead abstract metaphors ("flywheel", "north star", "load-bearing").
+   - **Anti-"anti-AI" de-sterilization:** restore contractions in casual channels, allow parenthetical asides and natural short beats, and break comma-only flatness.
+6. **Channel calibration.** Apply [references/channels.md](references/channels.md) (`email`, `dm`, `x`, `essay`, `doc`, `app`, `ad`, `research`).
+7. **Lint and read aloud.** Run the linter on any draft over 3 lines (passing `--match-profile` when you extracted a voice profile), then read it aloud once:
    ```bash
    python3 "$HOME/.agents/skills/human-writing/lint.py" draft.txt --channel email
+   python3 "$HOME/.agents/skills/human-writing/lint.py" draft.txt --channel essay --match-profile /tmp/voice.json
    ```
-   Use `--strong` for strong tells only, `--json` for machine output, or pipe text on stdin.
+   Flags: `--strong` (strong tells only), `--json` (machine output), `--profile` (extract Voice DNA), `--match-profile` (check voice drift), or pipe text on stdin.
 
-## Write plain (STE-100-ish)
-- 12 to 20 words a sentence. Hard cap 25 for explanation, 20 for steps. One idea per sentence, one instruction per step.
-- Active voice with a real subject. Name who acts.
-- Plain word: use, help, many, if. One name per thing. Repeat it. Don't cycle synonyms.
-- Verbs over noun phrases: "decide", not "make a decision".
-- Say what it does, or give the number. No figure of speech where a literal phrase exists ("load-bearing", "a dial worth turning").
-- No noun stacks over three words. Keep articles. No "and/or", "etc.", arrows, or symbol shorthand.
-- One idea per paragraph, six sentences at most. Break where the subject changes.
-- Let length follow content. Don't engineer rhythm. If three sentences in a row run the same length, merge or reorder them. Don't add fragments.
-- Not STE: contractions stay, headings use sentence case.
-
-Punctuation: zero em or en dashes, zero ` -- `, at most one semicolon per 500 words, zero exclamation points, straight quotes, a colon only before a list or example — dashes and stacked semicolons are high-frequency model pacing crutches. Don't swap each dash for a comma. Rewrite the sentence or end it. Text made only of commas, periods, and even sentences is a tell now too.
-
-## Voice
-- With a sample or profile, match its sentence length, punctuation, and openers. The sample beats this skill's lists.
-- Cohen: contractions, his fillers ("also", "I think", "that being said"), run-ons, and light typos are his. Don't polish him. Never add typos or "mistakes" to sound human.
-- No sample: match the kind of text. Personal writing keeps the writer's opinions and asides. Reference and technical text stays neutral. Don't add opinions or reactions the writer didn't have.
-- Leave casual human chat untouched unless two unrelated tells appear or chatbot residue is present — over-editing short human messages makes them sound synthetic.
+## Voice & punctuation defaults
+- **With a sample or profile:** the sample overrides every default below.
+- **Cohen's personal voice (no sample given):** direct, warm-dry, contractions on, his natural fillers ("also", "I think", "that being said"), occasional run-ons, zero em/en dashes (`—`, `–`, ` -- `), straight quotes, at most one semicolon per 500 words, zero exclamation points in deliverables. Never polish away his voice, and never inject fake typos or slang to "sound human".
+- **Other writers / no sample:** match the medium. Personal emails, X posts, and essays keep contractions, cadence shifts, and the author's opinions. Technical and reference docs stay clean and neutral; never invent opinions the author didn't express.
+- **When not to edit:** leave short casual human chat alone unless two unrelated tells or chatbot residue appear. Over-editing short messages makes them sound synthetic.
 
 ## Output
-Editing supplied text: show the edited version, then the five biggest changes. No tells found: return it unchanged and say so. Long files: edit prose only. Leave code, data, front matter, and link targets alone.
+Editing supplied text: show the edited version, then the 3-5 highest-leverage structural changes (not a list of word swaps). No tells found: return it unchanged and say so. Long files: edit prose only; leave code, data, front matter, and link targets untouched.
 
-## Self-check
-1. Could the reader act after the first two sentences?
-2. Does every fact from the inventory survive, and is every gap visible?
-3. Does any sentence announce a point instead of making it? Does any one-line paragraph repeat the one before?
-4. Any "not X but Y", pair of negation then correction, triad that isn't three real items, or "-ing" tail that adds no fact?
-5. Any word from the era table in [tells.md](tells.md) that a plainer word replaces?
-6. Any adjective claim without a number or example?
-7. Any hedge beyond one "may"? Any "experts say" without a name?
-8. Any chat leftover: offer, praise, "hope this helps", question closer on a deliverable?
-9. Dashes, bold, emoji, exclamation points, title case, decorative headings: gone?
-10. Read aloud: would this writer say it to this person? If not, cut the line and don't reword it.
+## Self-check (read aloud)
+1. **Fast entry:** does sentence 1-2 give the reader something they didn't already know, or does it clear its throat?
+2. **Fact lock:** did every name, number, date, price, and link survive verbatim, with gaps marked `[need this: ...]`?
+3. **No staging:** zero "not X, it's Y" (unless countering a real belief), zero staged run-ups, zero "-ing" summary tails, zero one-line bow-wrapping closers?
+4. **No anti-AI stiffness:** read two paragraphs aloud. Is there a flat 14-word metronome, robotic staccato (`No fluff. No noise. Just signal.`), or unnatural missing contractions?
+5. **Voice test:** would this exact person actually say this out loud to this exact reader? If a line feels performed, cut it rather than polishing it.
 
 ## Limits
-This edits for human readers. It doesn't promise to pass AI detectors, and it isn't for academic-integrity evasion. Detectors read model artifacts, not these tells. A tell is evidence, not proof: people write triads and em dashes too. Leave a watched phrase alone inside a quote, a title, a name, or a passage that discusses it. Text from before 30 Nov 2022 isn't AI-written.
+This skill edits for human readers, not to game AI detectors or evade academic-integrity policies. A single tell is a signal, not proof; human writers use triads and em dashes too. Leave watched phrases alone inside quotes, titles, names, or non-native English idioms that carry genuine meaning.
 
-Files: [tells.md](tells.md), [sources.md](sources.md), [references/channels.md](references/channels.md), [lint.py](lint.py).
+Files: [tells.md](tells.md), [references/craft.md](references/craft.md), [references/channels.md](references/channels.md), [sources.md](sources.md), [lint.py](lint.py).

@@ -30,7 +30,8 @@ def validate_document(doc: object, schema: dict) -> list[str]:
     extra = set(doc) - set(schema["properties"])
     if extra:
         errors.append(f"unknown top-level keys {sorted(extra)}")
-    if doc.get("schemaVersion") != 1:
+    sv = doc.get("schemaVersion")
+    if type(sv) is not int or sv != 1:
         errors.append("schemaVersion must be 1")
     findings = doc.get("findings")
     if not isinstance(findings, list):

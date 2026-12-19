@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ),
         (
             f"Code style uses {mono_fam} and preserves literal quotes/arrows without smartening",
-            bool(code_st) and mono_fam in code_st.group(0) and 'return x != &quot;Il1O0&quot;' in doc or 'return x != "Il1O0"' in doc,
+            bool(code_st) and mono_fam in code_st.group(0) and ('return x != &quot;Il1O0&quot;' in doc or 'return x != "Il1O0"' in doc),
         ),
         (
             f"inline code uses {mono_fam} without smartening",

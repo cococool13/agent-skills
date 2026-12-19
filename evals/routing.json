@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "description": "Positive and near-miss negative routing test cases covering all 29 personal skills in cococool13/agent-skills.",
+  "description": "Positive and near-miss negative routing test cases covering all 31 personal skills in cococool13/agent-skills.",
   "cases": [
     {
       "prompt": "Open Stripe's dashboard in a browser and export this month's invoice CSV.",
@@ -128,7 +128,7 @@
       "not_expected": ["app-upgrade", "website-upgrade"]
     },
     {
-      "prompt": "Strip unnecessary labels, subtitles, decorative icons, and redundant buttons from this SwiftUI settings screen.",
+      "prompt": "Simplify this SwiftUI settings screen and its nested edit sheet: merge redundant controls, infer defaults, and hide rare options after checking the code.",
       "expected": "subtract",
       "not_expected": ["human-writing", "mobbin-design"]
     },

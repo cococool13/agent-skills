@@ -1,6 +1,6 @@
 ERROR words: best-in-class bolstered comprehensive crucial cutting-edge delve delves delving empower empowering empowers enduring fostering furthermore game-changer game-changing garner garnered holistic innovative interplay intricacies intricate leverage leveraged leverages leveraging meticulous meticulously moreover multifaceted myriad notably paradigm pivotal plethora revolutionary robust seamless seamlessly showcase showcases showcasing state-of-the-art streamline streamlined supercharge synergies synergy tapestry testament transformative underscore underscores unleash utilise utilize utilizes vibrant world-class
 
-WARN, literal sense allowed (pass --allow-word): unlock unlocks harness harnessing elevate elevates navigate navigates landscape realm foster fosters showcase
+WARN, literal sense allowed (pass --allow-word): unlock unlocks harness harnessing elevate elevates navigate navigates landscape realm foster fosters
 
 WARN when 4 or more appear together: additionally align beacon cornerstone dependable echoed ecosystem enhance enhances ensure ensures ensuring facilitate facilitates highlight highlighting highlights insights journey matters nuanced practical prioritize prioritizes quietly steady underpin underpins valuable
 

@@ -9,7 +9,7 @@ Scope: effective load chain per client (Claude imports, `.claude/rules/`, output
 Commands:
 - `wc -lc ~/.agents/AGENTS.md ~/.claude/rules/*.md ~/.cursor/rules/*.mdc`
 - `readlink ~/.codex/AGENTS.md ~/.cursor/AGENTS.md ~/.grok/AGENTS.md`
-- `for d in ~/Projects/*/; do ls "$d"{AGENTS,CLAUDE}.md 2>/dev/null || echo "none $d"; done`
+- `for d in ~/src/*/; do ls "$d"{AGENTS,CLAUDE}.md 2>/dev/null || echo "none $d"; done`
 - `diff <(sed 1,/^---$/d ~/.cursor/rules/X.mdc) ~/.claude/rules/X.md` (rule-pair drift)
 - `jq -r '.scripts|keys[]' package.json` vs commands in the project AGENTS.md
 Watch for: home `~/AGENTS.md` loading natively, "project overrides global" being prose only.
@@ -33,7 +33,7 @@ Commands:
 Scope: cluster all allow/ask/deny rules by tool and intent; dead, shadowed, overbroad (interpreters, `git *`, MCP wildcards that include paid or destructive tools); missing denies for credential paths and `printenv`/`env`/`security find-*`. `defaultMode` with `additionalDirectories`. Sandbox state and a proposal that cuts prompts and adds safety. Every hook: event, matcher, runtime, fail-open/closed, leak risk, tests, client equivalents. Settings hygiene (env key names, stale plugins, model/effort).
 Commands:
 - Probe a guard with synthetic stdin: `echo '{"tool_name":"Read","tool_input":{"file_path":"~/.codex/auth.json"}}' | <hook>`
-- Run synthetic hook test suites in `~/Projects/Agent Skills/skills/maintain-skill-library/scripts/`
+- Run synthetic hook test suites in `~/src/agent-skills/skills/maintain-skill-library/scripts/`
 - Use file metadata (`stat -f '%Lp %N'`) and safe client status for settings; mark protected-config read gaps explicitly.
 Watch for: desktop per-folder `bypassPermissions` (ask rules are then the only guard).
 
@@ -48,7 +48,7 @@ Commands:
 - `stat -f '%Lp %N' ~/.codex/config.toml ~/.cursor/mcp.json ~/.claude/settings.json` (metadata only; do not read protected config files)
 
 ## G. Session-log mining, effectiveness, cost
-Run `python3 -I scripts/mine.py --git --out mine-output.json` (aggregates only; `--selftest` first). Report tool error rates by tool/server/project/model/week, top 25 error signatures, denials, retry loops, edit failures, command-not-found, build failure classes, compaction, long sessions with no commit, correction themes, tokens and $ by project/model/week, cache-hit rate, subagent vs main cost, top 10 sessions, mechanical work on the top model. State the prices used and the URL.
+Run `python3 -I scripts/mine.py --git --out mine-output.json` only when session policy permits aggregate transcript mining (`--selftest` first; otherwise record the coverage gap per `SKILL.md`). Report tool error rates by tool/server/project/model/week, top 25 error signatures, denials, retry loops, edit failures, command-not-found, build failure classes, compaction, long sessions with no commit, correction themes, tokens and $ by project/model/week, cache-hit rate, subagent vs main cost, top 10 sessions, mechanical work on the top model. State the prices used and the URL.
 Note: transcripts older than `cleanupPeriodDays` (default 30) are gone; say so instead of comparing empty windows.
 
 ## H. Security and secrets
@@ -60,7 +60,7 @@ Commands:
 
 ## I. Mac dev toolchain
 Scope: dotfile export names, PATH order, why node is missing in clean shells (`env -i HOME=$HOME /bin/zsh -c 'command -v node'`), startup time, version managers, brew leaves/duplicates (`HOMEBREW_NO_AUTO_UPDATE=1` on every brew call), Xcode selection, simulators, DerivedData age, profiles expiring in 60 days, disk cache table with reclaim estimates, LaunchAgents (`launchctl print gui/$UID/<label>`, read-only), git global hooks, auth status.
-Commands: `grep -oE '^export [A-Z_]+' ~/.zshrc ~/.zshenv`; `xcrun simctl list runtimes`; `du -sk ~/Library/Developer/Xcode/DerivedData/* | sort -n | tail`; `scripts/inventory.sh --out .`
+Commands: `xcrun simctl list runtimes`; `du -sk ~/Library/Developer/Xcode/DerivedData/* | sort -n | tail`; `scripts/inventory.sh --out .` (only when policy permits; never read protected shell/config files directly)
 
 ## J. GitHub fleet
 Run `scripts/gh-fleet.sh --out .` first (visibility, archived, push date, protection, rulesets, Dependabot state and open alerts, branch count). Then add: open PR/issue age, stale merged branches, secret scanning and push protection (select `number,state,secret_type,created_at` only), Actions failure rate on the last 20 runs, unpinned `uses:`, `permissions:` blocks, dependabot.yml/license/README. Cross-reference local clones (no remote, ahead/behind without `git fetch`, name mismatches, worktrees vs duplicates). Public-repo exposure review.

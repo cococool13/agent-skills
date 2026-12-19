@@ -90,7 +90,7 @@ class GitFixture(unittest.TestCase):
         clone = self.root / 'clone'
         if not clone.exists():
             subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True, capture_output=True)
-            for args in (['config', 'user.email', 'o@example.invalid'], ['config', 'user.name', 'O']):
+            for args in (['config', 'user.email', 'o@example.invalid'], ['config', 'user.name', 'O'], ['config', 'commit.gpgsign', 'false']):
                 subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
         (clone / name).write_text(text)
         for args in (['add', name], ['commit', '-q', '-m', f'upstream {name}'], ['push', '-q']):

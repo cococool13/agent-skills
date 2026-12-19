@@ -1,26 +1,26 @@
 ---
 name: web-research-routing
-description: "Route web research across Exa, Parallel, Firecrawl, and treg or write a sourced research report. Not for quick built-in lookups or interactive web tasks (agent-browsing)."
+description: "Route web research across webd, Exa, Parallel, Firecrawl, and treg or write a sourced research report. Not for quick built-in lookups or interactive web tasks (agent-browsing)."
 ---
 
 # Web research routing
 
 Use the cheapest tool that fits. Never print, echo, or log API keys; reference them only as env vars.
 
-This skill is for reading and research. Interactive tasks on a website (search fares, check an order, book, buy, fill a form) use `agent-browsing` (Ardia). Firecrawl's own MCP instructions say to use it first; this order wins.
+This skill is for reading and research. Interactive tasks on a website (search fares, check an order, book, buy, fill a form) use `agent-browsing` (Aside). Firecrawl's own MCP instructions say to use it first; this order wins.
 
 | Order | Tool | Use for | Cost / key |
 |---|---|---|---|
-| 1 | Built-in web search/fetch; `grokbot-handoff` for live X research | Quick lookups, single pages, current X posts/trends | Free |
-| 2 | Host browser read as text (`agent-browsing` / Ardia, or built-in browser pane) | A JavaScript-heavy page fetch cannot read | Free |
+| 1 | `webd` MCP/CLI (`web_research`, `web_fetch`, `web_search`, `web_crawl`, `web_cache_query`); built-in search/fetch; `grokbot-handoff` / `xapi` for live X | Default fast path: 1-turn compound search + parallel stealth scrape (L0 SQLite FTS5 cache → L1 `curl_cffi` Chrome JA4 + `Accept: text/markdown` + GitHub/HN/npm/Reddit/PDF fast paths → L2 warm Patchright) + BM25 focus compression. Uses Exa, Parallel, and Monid `sft` free social tier (Reddit/TikTok/YouTube, 50/hr, 200/day) automatically. | Free / free-tier keys loaded by `com.cohen.webd` from `~/.config/webd/keys.env` (never open/print) |
+| 2 | Host browser read as text (`agent-browsing` / Aside, or built-in browser pane) | Logged-in SaaS, hard CAPTCHA/handoff, or interactive pages `webd` cannot read | Free |
 | 3 | Exa (`scripts/research_api.py exa-search` / `exa-similar`) | High-accuracy or semantic search, "find pages like X", search with contents | Free tier, \$10/mo credit; `EXA_API_KEY` |
 | 4 | Parallel (`scripts/research_api.py parallel-run`) | Multi-source deep research tasks, bulk extraction, FindAll lists | \$5/mo free; `PARALLEL_API_KEY` |
-| 5 | Firecrawl Local (free) / Firecrawl MCP | Whole-site crawls/maps, or a JS page the browser cannot read | 1,000 free credits/mo; never upgrade |
+| 5 | Firecrawl MCP (`firecrawl_crawl`, `firecrawl_map`, `firecrawl_scrape`) | Whole-site crawls/maps when `webd`'s `web_crawl` is not enough | Free locally; 1,000 free cloud credits/mo; never upgrade |
 | 6 | `treg` skill / MCP | One-off specialty paid APIs: SEO, social, company/contact enrichment, finance | Pay-per-call; check cost first |
 
 ## Rules
 - Escalate only when the cheaper tool fails, returns empty/blocked results, or cannot cover the source type — never jump straight to paid APIs because free tools fail fast and preserve monthly credits.
-- **Parallel cost guard:** default to `lite` or `base`. Use `pro` or `ultra` only when Cohen explicitly asks (`--confirm-expensive`).
+- **Parallel cost guard:** default to `lite`, `base`, or `fast`. Use `pro` or `ultra` only when Cohen explicitly asks (`--confirm-expensive`).
 - **Missing keys:** if `EXA_API_KEY` or `PARALLEL_API_KEY` is missing, say so and stop; never search for or read key files. Use steps 1, 2, and 5 instead.
 - **Firecrawl out of credits:** do not retry with other parameters. Fall back to step 2 and include the billing line Firecrawl returned.
 - **Dropped tools (never suggest):** Context7, Arc, Tavily, SerpAPI, Perplexity.

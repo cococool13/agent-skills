@@ -39,7 +39,7 @@ ADAPTERS = {
     "tdd": None,
     "diagnosing-bugs": None,
     "asc-notarization": None,
-    "cua-driver": None,
+    "agent-browsing": None,
     "swiftui-expert-skill": None,
     "swift-concurrency": None,
     "swiftdata-pro": None,

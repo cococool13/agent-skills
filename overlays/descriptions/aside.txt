@@ -1,1 +1,0 @@
-Use when controlling Aside or native Mac apps through aside exec, repl, MCP or aside-computer-use, including logged-in sites, history and screen inspection.

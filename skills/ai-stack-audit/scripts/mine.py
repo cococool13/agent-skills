@@ -13,10 +13,10 @@ Usage
   python3 -I mine.py [--out mine-output.json] [--git] [--claude-root DIR] [--codex-root DIR]
   python3 -I mine.py --selftest
 """
-import argparse, collections, datetime as dt, glob, json, os, re, subprocess, sys, tempfile
+import argparse, collections, datetime as dt, glob, json, os, re, shutil, subprocess, sys, tempfile
 
 HOME = os.path.expanduser("~")
-TODAY = dt.datetime(2026, 10, 19, 23, 59, tzinfo=dt.timezone.utc)
+TODAY = dt.datetime.now(dt.timezone.utc)
 
 # ---------------------------------------------------------------- redaction
 SECRET_RES = [
@@ -191,7 +191,7 @@ def project_of(cwd):
     if not isinstance(cwd, str) or not cwd:
         return "unknown"
     p = cwd.replace(HOME, "~")
-    m = re.match(r"~/Projects/([^/]+)", p)
+    m = re.match(r"~/(?:src|Projects)/([^/]+)", p)
     if m:
         return m.group(1)
     if "scratch-workspaces" in p:
@@ -919,7 +919,17 @@ def run(claude_root, codex_root, out_path, do_git, installed=None):
 
 # ---------------------------------------------------------------- self-test
 def selftest():
+    global TODAY
+    prev_today = TODAY
+    TODAY = dt.datetime(2026, 10, 19, 23, 59, tzinfo=dt.timezone.utc)
     tmp = tempfile.mkdtemp(prefix="mine-selftest-")
+    try:
+        return _run_selftest(tmp)
+    finally:
+        TODAY = prev_today
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def _run_selftest(tmp):
     cr = os.path.join(tmp, "claude", "-Users-x-Projects-Demo"); os.makedirs(os.path.join(cr, "sess1", "subagents"))
     xr = os.path.join(tmp, "codex", "2026", "10", "01"); os.makedirs(xr)
     SECRET = "sk-ant-api03-SELFTESTSECRETVALUE1234567890abcdef"

@@ -13,13 +13,24 @@ preset page-budget checks (e.g. 1-page brief), and WCAG 2.2 SC 1.4.12 text-spaci
 # requires-python = ">=3.10"
 # dependencies = ["python-docx", "lxml", "pillow"]
 # ///
+import os
+import shutil
+import sys
+
+try:
+    import docx  # noqa: F401  # ty: ignore[import-not-found]
+    import lxml  # noqa: F401  # ty: ignore[import-not-found]
+    from PIL import Image as _PILImage  # noqa: F401  # ty: ignore[import-not-found]
+except ModuleNotFoundError:
+    _uv = shutil.which("uv")
+    if _uv and not os.environ.get("DOC_STYLE_UV") and os.path.isfile(sys.argv[0]):
+        os.environ["DOC_STYLE_UV"] = "1"
+        os.execv(_uv, [_uv, "run", "--quiet", "--script", os.path.abspath(sys.argv[0])] + sys.argv[1:])
+
 import argparse
 import json
-import os
 import re
-import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any

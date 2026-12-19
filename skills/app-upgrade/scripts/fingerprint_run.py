@@ -23,15 +23,21 @@ SECRET_SUFFIXES = (
     ".env",
     ".pem",
     ".key",
+    ".p8",
     ".p12",
     ".pfx",
     ".mobileprovision",
 )
 SECRET_NAMES = {
     ".env",
+    ".dev.vars",
+    ".envrc",
+    ".netrc",
+    ".npmrc",
     "id_rsa",
     "id_ed25519",
     "credentials.json",
+    "mcp_credentials.json",
     "secrets.json",
     "auth.json",
 }

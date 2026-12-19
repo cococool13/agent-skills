@@ -10,3 +10,4 @@
 - Gemini speech-generation prompting guide (Philipp Schmid): https://x.com/_philschmid/status/2102781792357081265
 - Gemini 4 Carbon developer guide (Google AI Studio): https://x.com/GoogleAIStudio/status/2120216895874117934
 - poteto's /reframe announcement (pairs with /sharpen): https://x.com/poteto/status/2125029185379008573
+- Unhobbling agent harnesses (Anthropic, Lance Martin, Dec 8 2026), basis of the Dec 2026 rewrite: https://claude.dev/blog/unhobbling-agent-harnesses/

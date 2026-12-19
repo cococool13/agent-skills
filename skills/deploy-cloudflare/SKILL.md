@@ -16,7 +16,7 @@ Read the project's `AGENTS.md` and `wrangler.jsonc`/`wrangler.toml` first — th
    python3 ~/.agents/skills/deploy-cloudflare/scripts/predeploy_check.py .
    ```
 2. Run `bash ~/.agents/skills/gitleaks-preflight/scripts/preflight.sh` — must pass before deploy.
-3. Run the project's verify/build gate (`just check`, `npm run verify:full`, `pnpm build`, etc.).
+3. Run the project's verify/build gate (`ci check`, `pnpm build`, etc.).
 4. Confirm Wrangler targets the expected account: `npx wrangler whoami`.
 5. For **Workers Static Assets only** (`assets.directory` configured), verify `.assetsignore` excludes `.env*`, `_archive/`, and `*.md`.
 
@@ -45,7 +45,7 @@ npx wrangler secret put <NAME>
 
 ## Verify & common failures
 
-Open the deployed URL in a real browser (`agent-browsing` / Ardia or built-in browser pane) and confirm the rendered change, not just HTTP 200. Watch for: missing `--env` or wrong `--project-name`, deploying from a preview worktree sharing a live Worker name, missing `nodejs_compat` / stale `compatibility_date`, stale CSP/`_headers` hashes, or incomplete `.assetsignore` on Workers Static Assets.
+Open the deployed URL in a real browser (`agent-browsing` / Aside or built-in browser pane) and confirm the rendered change, not just HTTP 200. Watch for: missing `--env` or wrong `--project-name`, deploying from a preview worktree sharing a live Worker name, missing `nodejs_compat` / stale `compatibility_date`, stale CSP/`_headers` hashes, or incomplete `.assetsignore` on Workers Static Assets.
 
 ## Report
 

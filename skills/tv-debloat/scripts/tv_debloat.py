@@ -23,12 +23,11 @@ import os
 import pathlib
 import re
 import shlex
-import socket
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -269,17 +268,6 @@ class AdbTransport:
 
     def reboot(self) -> CommandResult:
         return self._run([self.adb_bin, "-s", self.target, "reboot"])
-
-    def screencap(self, out_path: pathlib.Path) -> CommandResult:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.run(
-            [self.adb_bin, "-s", self.target, "exec-out", "screencap", "-p"],
-            capture_output=True,
-            timeout=self.timeout,
-        )
-        if proc.returncode == 0 and proc.stdout:
-            out_path.write_bytes(proc.stdout)
-        return CommandResult(proc.returncode, "", proc.stderr.decode("utf-8", errors="replace"))
 
     def _run(self, args: List[str], timeout: Optional[int] = None) -> CommandResult:
         try:
@@ -1785,9 +1773,6 @@ def analyze_dns_log(
 ) -> Dict[str, Any]:
     """Count total and tracker/ad/ACR DNS queries per hour from AdGuard, Pi-hole, NextDNS, or tcpdump logs."""
     dns_db = load_json_ref("dns-blocklists.json")
-    plat = normalize_platform(platform)
-    if plat == "googletv":
-        plat = "androidtv"
     tracker_domains: Set[str] = set(dns_db.get("common_tracker_patterns", []))
     for pdata in dns_db.get("platforms", {}).values():
         tracker_domains.update(pdata.get("safe_domains", []))
@@ -1854,7 +1839,7 @@ def analyze_dns_log(
                     continue
                 total += 1
                 status = (row_l.get("status") or row_l.get("action") or "").lower()
-                is_blocked = "block" in status or "filter" in status
+                is_blocked = (not status.startswith("notfilter")) and ("block" in status or "filter" in status)
                 if _is_tracker(domain):
                     if is_blocked:
                         blocked_trackers += 1

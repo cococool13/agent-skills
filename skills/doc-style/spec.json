@@ -266,7 +266,7 @@
       }
     },
     "brief": {
-      "description": "One-page executive brief (Letter, 0.85 in top/bottom, 1.1 in sides, 10.5 pt body, ~88 CPL, 1-page target).",
+      "description": "One-page executive brief (Letter, 0.8 in top/bottom, 1.1 in sides, 10.5 pt body, ~93 CPL, 1-page target).",
       "page": {
         "margin_in": {
           "top": 0.8,
@@ -275,7 +275,8 @@
           "right": 1.1
         },
         "column_in": 6.3,
-        "target_cpl": 89.0,
+        "target_cpl": 93.0,
+        "cpl_warn_max": 95,
         "max_pages": 1
       },
       "styles": {

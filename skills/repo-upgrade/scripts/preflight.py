@@ -108,8 +108,11 @@ def gate_commands(repo: Path) -> list[str]:
     pkg = repo / "package.json"
     if pkg.is_file():
         try:
-            scripts = json.loads(pkg.read_text()).get("scripts", {})
+            raw_pkg = json.loads(pkg.read_text())
+            scripts = raw_pkg.get("scripts", {}) if isinstance(raw_pkg, dict) else {}
         except (ValueError, OSError):
+            scripts = {}
+        if not isinstance(scripts, dict):
             scripts = {}
         runner = "pnpm" if (repo / "pnpm-lock.yaml").exists() else "bun run" if (repo / "bun.lockb").exists() or (repo / "bun.lock").exists() else "yarn" if (repo / "yarn.lock").exists() else "npm run"
         cmds += [f"{runner} {s}" for s in scripts if re.fullmatch(r"(test|lint|typecheck|type-check|check|verify|gate|ci)(:.*)?", s)]
@@ -133,7 +136,7 @@ def gate_commands(repo: Path) -> list[str]:
 
 
 def facts(repo: Path, do_fetch: bool) -> dict:
-    files = git(repo, "ls-files").splitlines()
+    files = [f for f in git(repo, "ls-files", "-z").split("\0") if f]
     sizes = []
     for f in files:
         try:
@@ -143,7 +146,7 @@ def facts(repo: Path, do_fetch: bool) -> dict:
     shallow = git(repo, "rev-parse", "--is-shallow-repository") == "true"
     churn = []
     if not shallow:
-        log = git(repo, "log", "--since=12.months", "--name-only", "--format=")
+        log = git(repo, "-c", "core.quotepath=false", "log", "--since=12.months", "--name-only", "--format=")
         tracked = set(files)
         churn = [(f, n) for f, n in Counter(l for l in log.splitlines() if l in tracked).most_common(15)]
     companions = {}
@@ -158,7 +161,7 @@ def facts(repo: Path, do_fetch: bool) -> dict:
         "files": len(files),
         "by_top": Counter(f.split("/")[0] if "/" in f else "." for f in files).most_common(12),
         "largest": [(f, s) for s, f in sorted(sizes, reverse=True)[:10]],
-        "tracked_ignored": git(repo, "ls-files", "-ci", "--exclude-standard").splitlines()[:50],
+        "tracked_ignored": [f for f in git(repo, "ls-files", "-z", "-ci", "--exclude-standard").split("\0") if f][:50],
         "stacks": sorted({v for k, v in MANIFESTS.items() if (repo / k).exists()}
                          | ({"swift"} if any(f.endswith(".xcodeproj/project.pbxproj") for f in files) else set())
                          | ({"github-actions"} if (repo / ".github/workflows").is_dir() else set())),

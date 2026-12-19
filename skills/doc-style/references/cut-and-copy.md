@@ -99,7 +99,7 @@ A premium document is quiet. The reader should see text, not furniture.
 - Tables only for data with rows and columns to compare. Never use a one-cell table as a callout box. Right-align a column that holds only numbers.
 - At most one pull quote per document, as an indented quote paragraph with a thin left rule and no fill.
 - No empty paragraphs for spacing, no horizontal rules, no page breaks except before an appendix, no icons, badges or callout boxes.
-- Bold: a phrase or two in the whole document at most. Italic for table headers, minor headings, titles of works and a term on first use.
+- Bold: a phrase or two in the whole document at most (plus upright bold on table headers and Heading 3). Italic for titles of works and a term on first use.
 - Links read as words ("Stripe dashboard"), never a raw URL, and never "here" or "click here".
 - Sources go in the sentence or a table column in short form: "Stripe dashboard, Nov 15, 2026".
 - Acronyms: spell out at first use unless the reader uses it daily.

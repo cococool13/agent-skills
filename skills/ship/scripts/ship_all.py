@@ -31,7 +31,11 @@ def inventory(repo: Path, remote: str, main: str, *, planning=False) -> dict:
         if row.get('bare'):
             continue
         path = Path(row['path'])
-        if path.is_relative_to(directory) and path.name.startswith('validate-'):
+        try:
+            resolved_path = path.resolve()
+        except OSError:
+            resolved_path = path
+        if resolved_path.is_relative_to(directory) and resolved_path.name.startswith('validate-'):
             continue
         if not path.is_dir():
             if planning and row.get('prunable') and not row.get('locked'):

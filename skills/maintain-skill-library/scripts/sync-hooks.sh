@@ -62,7 +62,7 @@ if command -v cargo >/dev/null 2>&1 && [ -f "$CRATE/Cargo.toml" ]; then
   echo "synced native agent-hooks (${#NATIVE_HOOKS[@]} hooks + ${#EXTRA_FILES[@]} extras) to $DEST"
 else
   FILES=(guard-shell.py deny-env-read.py approve-once.py session-budget.py lint-dirty.py stop-check.py test_guard.py)
-  PY_LOCKED=(guard-shell.py deny-env-read.py approve-once.py)
+  PY_LOCKED=(guard-shell.py deny-env-read.py approve-once.py lint-dirty.py)
 
   /usr/bin/python3 "$SRC/test_guard.py" "$SRC"
   /usr/bin/python3 "$SRC/session-budget.py" --selftest
@@ -72,9 +72,10 @@ else
   mkdir -p "$DEST"
   chmod 700 "$DEST"
   for f in "${FILES[@]}"; do
-    if [ -e "$DEST/$f" ]; then
-      chflags nouchg "$DEST/$f"
-      chmod 700 "$DEST/$f"
+    if [ -e "$DEST/$f" ] || [ -L "$DEST/$f" ]; then
+      chflags nouchg "$DEST/$f" 2>/dev/null || true
+      chmod 700 "$DEST/$f" 2>/dev/null || true
+      rm -f "$DEST/$f"
     fi
     cp "$SRC/$f" "$DEST/$f"
     chmod 500 "$DEST/$f"

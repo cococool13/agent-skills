@@ -19,7 +19,7 @@ $TV detect --brand "<Brand>" --model "<Model>" --os "<OS>" [--host <IP>] --out .
 $TV setup-guide --brand "<Brand>" --model "<Model>" --os "<OS>" --format md
 
 # Auto-poll ADB connect (handles Android 11+ wireless pairing + macOS Local Network check)
-$TV connect --host <IP> --wait 90 [--pair-port <PAIR_PORT> --pair-code <CODE>]
+$TV connect --host <IP> --wait 90 [--port <CONNECT_PORT> --pair-port <PAIR_PORT> --pair-code <CODE>]
 ```
 
 ## Stage 3 — Inspect & Plan (Read-Only)

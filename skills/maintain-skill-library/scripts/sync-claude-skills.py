@@ -28,8 +28,7 @@ PONYTAIL_SKIP = {"ponytail-audit", "ponytail-debt", "ponytail-gain", "ponytail-h
 # Claude-only skips (2026-10-15 audit): built-ins cover these; asc-* are linked per App Store project.
 CLAUDE_SKIP = {"code-review", "find-skills", "canvas"}
 CLAUDE_SKIP_PREFIXES = ("asc-",)
-# Claude-only entries from ~/.agents/skill-overlays (B4-7): ego-browser defers to the built-in browser pane.
-CLAUDE_OVERRIDES = {"ego-browser": HOME / ".agents/skill-overlays/ego-browser/claude"}
+CLAUDE_OVERRIDES: dict[str, Path] = {}
 VIEWS = {
     "claude": HOME / ".claude/skills",
     "cursor": HOME / ".cursor/skills",
@@ -40,7 +39,7 @@ VIEWS = {
     "grok": HOME / ".grok/skills",
 }
 # App-owned links stay as the app made them (the app moves the target on update).
-APP_OWNED = (str(HOME / ".local/share/ego"),)
+APP_OWNED: tuple[str, ...] = ()
 # Link targets this script may prune when the skill leaves the canonical set.
 MANAGED_ROOTS = (".agents/skills", "ponytail-", "src/agent-skills/skills/", "src/stacks/skills/", "src/mecca/skills/")
 # The skills folder this script lives in: the Agent Skills checkout, unless a copy is running.
@@ -112,7 +111,11 @@ def source_of(path: Path) -> Path:
     """Link straight to the source, not through another link (SKL-011), except app-owned links."""
     if path.is_symlink() and os.readlink(path).startswith(APP_OWNED):
         return Path(os.readlink(path))
+    seen: set[Path] = set()
     while path.is_symlink():  # follow links only; keep the rest of the path as written
+        if path in seen or len(seen) >= 40:
+            break
+        seen.add(path)
         raw = Path(os.readlink(path))
         path = raw if raw.is_absolute() else (path.parent / raw)
         path = Path(os.path.normpath(path))

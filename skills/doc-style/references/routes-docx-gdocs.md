@@ -20,7 +20,7 @@ Why not build in Docs directly: Docs API tools cannot set paragraph spacing, tab
 
 ## Route B: the template doc
 
-A private Doc named "Long Read template" in the Drive folder "Doc Style" holds every style, a list, and a table. Its side margins are still 1 inch; set them to 1.25 inches by hand (File -> Page setup) or use Route A.
+A private Doc named "Long Read template" in the Drive folder "Doc Style" holds every style, a list, and a table. Its side margins are still 1 inch; set them to 1.375 inches by hand (File -> Page setup) or use Route A.
 
 1. `copy_file` (Drive) with the template `fileId`, `title`, and `parentId`.
 2. `read_document` (Docs) on the copy to get indexes.
@@ -32,7 +32,7 @@ A private Doc named "Long Read template" in the Drive folder "Doc Style" holds e
 1. Read it (`read_document` or `DownloadFile` as `.docx`), then run `check_doc.py before.docx`. Never edit a shared Doc in place to experiment; work on an export or copy.
 2. Run the cut and plain-copy passes on the text, keeping a copy of the original.
 3. Rebuild via Route A from the cut text (faster and cleaner than editing in place).
-4. If it must be edited in place (shared doc, comments, fixed URL): use `replace_text`/`delete_content`, `apply_paragraph_style`, `apply_text_style` (EB Garamond, `#141414`, clear stray bold, `#FFFFFF` background), `set_paragraph_format` (`START`, `lineSpacing` 110), `set_table_cell_shading` (`#FFFFFF`). Tell the user that table borders and cell padding require Route A.
+4. If it must be edited in place (shared doc, comments, fixed URL): use `replace_text`/`delete_content`, `apply_paragraph_style`, `apply_text_style` (IBM Plex Serif, `#181715`, clear stray bold, `#FFFFFF` background), `set_paragraph_format` (`START`, `lineSpacing` 115), `set_table_cell_shading` (`#FFFFFF`). Tell the user that table borders and cell padding require Route A.
 5. Re-run `check_doc.py` on a fresh export.
 
 ## Route D: .docx and PDF

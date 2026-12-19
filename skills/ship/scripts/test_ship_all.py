@@ -383,6 +383,7 @@ if action.startswith('verify'):
                 clone = self.root / 'pr-merge'
                 subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True, capture_output=True)
                 for args in (['config', 'user.name', 'PR Fixture'], ['config', 'user.email', 'pr@example.invalid'],
+                             ['config', 'commit.gpgsign', 'false'],
                              ['merge', '--no-ff', '--no-edit', 'origin/'+state['branch']], ['push', 'origin', 'main']):
                     subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
                 state.update(merged=True, merge_sha=self.remote_head(remote))

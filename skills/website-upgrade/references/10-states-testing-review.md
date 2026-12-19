@@ -24,7 +24,7 @@ When the platform has subagents, spawn the refuter as a fresh agent: give it the
 
 ## Browser automation
 
-Use the host's own browser: in Claude Code, the built-in browser pane or Playwright MCP; on Grok Bot, desktop/browser. Local or preview URLs only; never submit a live form. Do not write shell CDP instructions, Playwright installers, or a homemade driver into reports as required steps.
+Use `agent-browsing` (Aside) or the host's built-in browser pane. Local or preview URLs only; never submit a live form. Do not write shell CDP instructions, Playwright installers, or a homemade driver into reports as required steps.
 
 ## Roles (same run, different hats)
 

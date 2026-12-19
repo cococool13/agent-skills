@@ -21,7 +21,7 @@ python3 ~/.agents/skills/log-papercut/scripts/log_papercut.py \
   --fix "<suggested source-level fix>"
 ```
 
-Appends one JSON line to `~/Projects/_ops/reports/papercuts.jsonl` (override with `--log` or `$PAPERCUTS_LOG`).
+Appends one JSON line to `~/src/_ops/reports/papercuts.jsonl` (override with `--log` or `$PAPERCUTS_LOG`).
 
 Rules:
 - Log once per distinct root cause; do not spam duplicate lines in a retry loop.

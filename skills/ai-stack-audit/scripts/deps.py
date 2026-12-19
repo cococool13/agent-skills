@@ -472,7 +472,8 @@ def scan(a):
                 w.writerow([r["project"], r["scope"], r["ecosystem"], r["package"], r["version"], r["direct"], vid, sev, fx, sm])
     lockrows.sort(key=lambda r: (r["project"], r["component"]))
     with open(os.path.join(out, "workstreams", "K.lockfiles.csv"), "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(lockrows[0].keys())); w.writeheader(); w.writerows(lockrows)
+        fields = list(lockrows[0].keys()) if lockrows else ["project", "component", "scope", "lockfile", "status"]
+        w = csv.DictWriter(fh, fieldnames=fields); w.writeheader(); w.writerows(lockrows)
     with open(os.path.join(out, "workstreams", "K.wrangler.csv"), "w", newline="") as fh:
         w = csv.writer(fh); w.writerow(["project", "file", "scope", "name", "compatibility_date", "age_days", "compatibility_flags"])
         for r in sorted(wr): w.writerow(r)
@@ -567,8 +568,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", nargs="?", default="scan")
     ap.add_argument("--selftest", action="store_true")
-    ap.add_argument("--root", default="~/Projects")
-    ap.add_argument("--out", default="~/Projects/_review/ai-stack-audit-2026-10-19")
+    ap.add_argument("--root", default="~/src")
+    ap.add_argument("--out", default=f"~/src/_ops/review/ai-stack-audit-{dt.date.today().isoformat()}")
     ap.add_argument("--today", default=dt.date.today().isoformat())
     ap.add_argument("--no-network", action="store_true")
     ap.add_argument("--registry", action="store_true")

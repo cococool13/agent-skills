@@ -31,7 +31,7 @@ except ModuleNotFoundError:  # no python-docx here: run again under uv, which re
     if not os.path.isfile(sys.argv[0]): sys.exit("doc-style needs python-docx and lxml: run the script file itself, or pip install python-docx lxml")
     os.environ["DOC_STYLE_UV"] = "1"
     os.execv(_uv, [_uv, "run", "--quiet", "--script", os.path.abspath(sys.argv[0])] + sys.argv[1:])
-import re, json, zipfile, colorsys, argparse, os, tempfile, statistics
+import re, json, zipfile, colorsys, argparse, tempfile, statistics, atexit
 from lxml import etree
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,7 +129,7 @@ game-changer game-changing revolutionary transformative vibrant intricate intric
 myriad plethora notably moreover furthermore innovative streamline streamlined best-in-class world-class
 state-of-the-art interplay garner garnered enduring bolstered""".split()
 # Words with a real literal sense (unlock a phone, harness a horse, elevate privileges): a warning, not an error.
-LITERAL_WORDS = "unlock unlocks harness harnessing elevate elevates navigate navigates landscape realm foster fosters showcase".split()
+LITERAL_WORDS = "unlock unlocks harness harnessing elevate elevates navigate navigates landscape realm foster fosters".split()
 # Tier 2: ordinary words that AI text overuses together. Flagged when 4 or more distinct ones appear.
 CLUSTER_WORDS = """additionally align enhance enhances highlight highlights highlighting valuable insights ensure ensures ensuring
 facilitate facilitates dependable steady quietly prioritize prioritizes practical matters echoed underpin underpins ecosystem
@@ -200,12 +200,16 @@ def as_docx(path, a=None):
     if not low.endswith((".md", ".markdown", ".txt", ".html", ".htm")): return path
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build_docx
-    text = open(path, encoding="utf-8").read(); smart = True
+    with open(path, encoding="utf-8") as fh:
+        raw_text = fh.read()
+    text, smart = raw_text, True
     if low.endswith((".html", ".htm")):
         import build_html
-        text, found = build_html.html_to_md(text); smart = False   # check the page as written: its quotes, heading numbers and bare URLs
-        if a is not None: HTML_FINDINGS.extend(found + ([] if a.brand else build_html.lint_html(open(path, encoding="utf-8").read(), a.allow_font, a.allow_color)))
-    out = os.path.join(tempfile.mkdtemp(), os.path.basename(path) + ".docx")
+        text, found = build_html.html_to_md(raw_text); smart = False   # check the page as written: its quotes, heading numbers and bare URLs
+        if a is not None: HTML_FINDINGS.extend(found + ([] if a.brand else build_html.lint_html(raw_text, a.allow_font, a.allow_color)))
+    td = tempfile.mkdtemp(prefix="doc-style-")
+    atexit.register(shutil.rmtree, td, True)
+    out = os.path.join(td, os.path.basename(path) + ".docx")
     preset = getattr(a, "preset", "long-read") if a is not None else "long-read"
     build_docx.build(text, out, smart=smart, keep_numbers=not smart, linkify=smart, preset=preset)
     return out
@@ -247,9 +251,11 @@ def main():
     if a.fix:
         if not a.docx.lower().endswith((".md", ".markdown", ".txt")):
             sys.exit("--fix operates on .md/.txt drafts")
-        fixed, nfix = fix_markdown(open(a.docx, encoding="utf-8").read())
+        with open(a.docx, encoding="utf-8") as fh:
+            fixed, nfix = fix_markdown(fh.read())
         if a.out:
-            open(a.out, "w", encoding="utf-8").write(fixed)
+            with open(a.out, "w", encoding="utf-8") as fh:
+                fh.write(fixed)
             print(f"Applied {nfix} mechanical fix(es) -> {a.out}", file=sys.stderr)
         else:
             sys.stdout.write(fixed)
@@ -462,7 +468,6 @@ def main():
     if just: add("warn", "justified", f"{just} justified paragraph(s); the style is left-aligned, never justified")
     nest = sum(1 for p in paras if (p.find("w:pPr/w:numPr/w:ilvl", NS) is not None and p.find("w:pPr/w:numPr/w:ilvl", NS).get(q("val")) not in ("0", None)))
     if nest: add("error", "nested-bullets", f"{nest} nested list item(s); one level only")
-    ul = sum(1 for r in body.iter(q("r")) if r.find("w:rPr/w:u", NS) is not None and r.find("w:rPr/w:u", NS).get(q("val")) not in ("none",) and r.getparent().tag != q("hyperlink") and text_of(r).strip() and r.find("w:rPr/w:color", NS) is None)
     # tables
     tables = list(body.iter(q("tbl")))
     gridded, boxes, big = [], 0, []
@@ -552,9 +557,22 @@ def main():
 
 
     # ================= COPY CHECKS =================
+    mono_fam = SPEC_DATA["fonts"]["mono"]["family"]
+    def code_like(p):
+        sn = style_name(pstyle(p)).lower()
+        return sn == "code" or ("quote" in sn and bool(re.search(r"\{|^\s*(python3?|soffice|\$) |^\s*[a-z_]+:\s", text_of(p))))
+    def non_code_text(p):
+        out_r = []
+        for r in p.iter(q("r")):
+            rf = r.find("w:rPr/w:rFonts", NS)
+            if rf is not None and (rf.get(q("ascii")) == mono_fam or rf.get(q("hAnsi")) == mono_fam):
+                out_r.append("CODE")
+                continue
+            out_r.append(text_of(r))
+        return "".join(out_r)
     body_paras = [p for p in paras if not in_table(p) and not level(p) and "title" not in style_name(pstyle(p)).lower() and text_of(p).strip()]
     body_text = " ".join(text_of(p) for p in body_paras)
-    all_text = " ".join(text_of(p) for p in paras if not (a.copy_skip_tables and in_table(p)))
+    all_text = "\n".join(non_code_text(p) for p in paras if not code_like(p) and not (a.copy_skip_tables and in_table(p)))
 
     # banned words
     allow = {w.lower() for w in a.allow_word}
@@ -632,7 +650,6 @@ def main():
     # rhythm and triples
     sents = [x for x in re.split(r"(?<=[.?!])\s+", body_text) if len(x.split()) > 1]
     if len(sents) >= 15:
-        import statistics
         lens = [len(x.split()) for x in sents]; cv = statistics.pstdev(lens) / (sum(lens) / len(lens))
         if cv < 0.38: add("warn", "rhythm", f"sentence lengths are uniform (variation {cv:.2f}); mix short and long")
     triples = len(re.findall(r"\b[\w'-]+(?: [\w'-]+)?, [\w'-]+(?: [\w'-]+)?,? and [\w'-]+\b", body_text))
@@ -747,21 +764,8 @@ def main():
     if re.search(r"(?<!\w)#[A-Za-z]\w+", all_text): add("warn", "hashtag", "hashtags in a document")
 
     # --- typography Docs can do (skip Code paragraphs and inline mono runs)
-    mono_fam = SPEC_DATA["fonts"]["mono"]["family"]
-    def code_like(p):
-        sn = style_name(pstyle(p)).lower()
-        return sn == "code" or ("quote" in sn and bool(re.search(r"\{|^\s*(python3?|soffice|\$) |^\s*[a-z_]+:\s", text_of(p))))
-    def non_code_text(p):
-        out_r = []
-        for r in p.iter(q("r")):
-            rf = r.find("w:rPr/w:rFonts", NS)
-            if rf is not None and (rf.get(q("ascii")) == mono_fam or rf.get(q("hAnsi")) == mono_fam):
-                out_r.append("CODE")
-                continue
-            out_r.append(text_of(r))
-        return "".join(out_r)
     plain = " ".join(non_code_text(p) for p in paras if not code_like(p))
-    sq = plain.count('"') + len(re.findall(r"(?<=\w)'|'(?=\w)", plain)) + plain.count("'")
+    sq = plain.count('"') + plain.count("'")
     if sq: add("error" if sq >= 3 else "warn", "straight-quotes", f"{sq} straight quote/apostrophe mark(s); use curly quotes (\u201c \u201d \u2019)")
     rng = re.findall(r"(?<![\d\-/.:])\d{1,4}-\d{1,4}(?![\d\-/.:])", plain)
     if rng: add("warn", "en-dash", f"{len(rng)} number range(s) with a hyphen, e.g. \"{rng[0]}\"; use an en dash (\u2013)")
@@ -834,7 +838,6 @@ def main():
         try:
             ozf = zipfile.ZipFile(a.original); odoc = etree.fromstring(ozf.read("word/document.xml"))
             ow = sum(len(text_of(p).split()) for p in odoc.iter(q("p")))
-            ow_tbl = sum(len(text_of(p).split()) for p in odoc.iter(q("p")) if (lambda x: any(y.tag == q("tc") for y in x.iterancestors()))(p))
             cut = 1 - total_words / ow if ow else 0
             lo, hi = (0.30, 0.50) if doc_type == "narrative" else (0.10, 0.30)
             cut_info = {"original_words": ow, "words": total_words, "cut": round(cut, 3), "type": doc_type, "target": [lo, hi]}

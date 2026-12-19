@@ -1,1 +1,1 @@
-Use when implementing a new web animation or transition. Use review-animations to critique existing motion and improve-animations for a codebase audit.
+Use when implementing a new web animation or transition. Use improve-animations for a codebase audit and find-animation-opportunities to plan motion.

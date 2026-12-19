@@ -1,4 +1,4 @@
-#!/usr/bin/env python3 -I
+#!/usr/bin/env -S python3 -I
 """report.py - summarize one ai-stack-audit run dir, or diff it against a previous run.
 
 Usage
