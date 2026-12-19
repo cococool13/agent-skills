@@ -52,7 +52,7 @@ def strip_jsonc(text: str) -> str:
     return re.sub(r",(\s*[}\]])", r"\1", cleaned)
 
 
-def load_wrangler(repo: Path) -> tuple[Path | None, dict]:
+def load_wrangler(repo: Path) -> tuple[Path | None, dict, str | None]:
     for name in ("wrangler.jsonc", "wrangler.json", "wrangler.toml"):
         path = repo / name
         if not path.is_file():
@@ -61,21 +61,23 @@ def load_wrangler(repo: Path) -> tuple[Path | None, dict]:
         if name.endswith(".toml"):
             if tomllib is not None:
                 try:
-                    return path, tomllib.loads(text)
-                except ValueError:
-                    return path, {}
-            return path, {}
+                    return path, tomllib.loads(text), None
+                except ValueError as exc:
+                    return path, {}, f"malformed {name}: {exc}"
+            return path, {}, None
         try:
             data = json.loads(strip_jsonc(text))
-            return path, data if isinstance(data, dict) else {}
-        except ValueError:
-            return path, {}
-    return None, {}
+            if not isinstance(data, dict):
+                return path, {}, f"malformed {name}: top-level JSON must be an object"
+            return path, data, None
+        except ValueError as exc:
+            return path, {}, f"malformed {name}: {exc}"
+    return None, {}, None
 
 
 def check_repo(repo: Path) -> dict:
     repo = repo.resolve()
-    cfg_path, cfg = load_wrangler(repo)
+    cfg_path, cfg, cfg_err = load_wrangler(repo)
     warnings: list[str] = []
     mode = "unknown"
     assets_dir: str | None = None
@@ -83,6 +85,8 @@ def check_repo(repo: Path) -> dict:
 
     if cfg_path is None:
         warnings.append("no wrangler.jsonc, wrangler.json, or wrangler.toml found")
+    elif cfg_err is not None:
+        warnings.append(cfg_err)
     else:
         if "pages_build_output_dir" in cfg:
             mode = "pages"
@@ -99,8 +103,8 @@ def check_repo(repo: Path) -> dict:
 
     assetsignore_info: dict | None = None
     if assets_dir:
-        candidates = [repo / assets_dir / ".assetsignore", repo / ".assetsignore"]
-        found = next((p for p in candidates if p.is_file()), None)
+        candidate = repo / assets_dir / ".assetsignore"
+        found = candidate if candidate.is_file() else None
         if found is None:
             assetsignore_info = {"checked": True, "found": None, "missing_patterns": [".env*", "_archive", "*.md"]}
             warnings.append(f"Workers assets.directory ({assets_dir}) configured without .assetsignore")
@@ -135,7 +139,7 @@ def check_repo(repo: Path) -> dict:
         "git_clean": git_clean,
         "dirty_count": dirty_count,
         "warnings": warnings,
-        "ok": cfg_path is not None and (git_clean is not False) and not (assetsignore_info and assetsignore_info["found"] is None),
+        "ok": cfg_path is not None and cfg_err is None and (git_clean is not False) and not (assetsignore_info and assetsignore_info["found"] is None),
     }
 
 

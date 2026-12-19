@@ -118,6 +118,11 @@
   "file": "d7-before.md",
   "check": [
    "--brand"
+  ],
+  "warns": [
+   "heading-budget",
+   "semicolons",
+   "thin-section"
   ]
  },
  {
@@ -267,13 +272,13 @@
    "raw-url",
    "subtitle",
    "emoji",
-   "banned-phrase",
-   "straight-quotes"
+   "banned-phrase"
   ],
   "warns": [
    "centered",
    "stylesheet",
-   "link-text"
+   "link-text",
+   "straight-quotes"
   ],
   "pass": false
  },

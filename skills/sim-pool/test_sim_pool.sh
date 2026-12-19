@@ -111,6 +111,7 @@ export MOCK_AVAIL_UDIDS="$UDID1 $UDID2"
 export XDG_CACHE_HOME="$cache_dir"
 export SIM_POOL_FILE="$tmpdir/pool.txt"
 export SIM_POOL_WARM_SECONDS=0
+export SIM_POOL_AUTO_HEAL=0
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 

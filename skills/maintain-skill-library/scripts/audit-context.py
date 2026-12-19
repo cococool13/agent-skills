@@ -230,14 +230,14 @@ def main() -> int:
     parser.add_argument('--context-tokens', type=int, default=200000, help='Smallest context window in use')
     args = parser.parse_args()
     result = audit(args.root, args.overlays)
-    rules = args.rules if args.rules is not None else [Path.home() / '.cursor/rules', Path.home() / '.claude/rules']
+    rules = args.rules if args.rules is not None else [args.home / '.cursor/rules', args.home / '.claude/rules']
     result['errors'].extend(retired_skill_references(args.root, rules))
     result['errors'].extend(bare_tool_grants(args.root, args.lock))
     result['errors'].extend(agents_md_size(args.agents_md))
     result['errors'].extend(instruction_entrypoints(args.home, args.agents_md, not args.skip_home_entrypoints))
     result['home_entrypoints'] = 'skipped' if args.skip_home_entrypoints else 'checked'
-    listing_roots = args.listing_root or [Path.home() / '.claude/skills']
-    used, budget, problems = listing_budget(listing_roots, args.listing_fraction, args.context_tokens, Path.home() / '.agents/claude-trim.sh')
+    listing_roots = args.listing_root or [args.home / '.claude/skills']
+    used, budget, problems = listing_budget(listing_roots, args.listing_fraction, args.context_tokens, args.home / '.agents/claude-trim.sh')
     result['listing'] = {'characters': used, 'budget': budget}
     result['errors'].extend(problems)
     if args.json:

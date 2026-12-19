@@ -26,7 +26,7 @@ Follow `references/00-run-contract.md` for invocation parsing, modes (report by 
 ## Web domain guardrails
 
 - **No live mutations**: Never submit real forms, send real mail/chat, charge anyone, write live CMS content, or probe production.
-- **Browser automation**: Follow `agent-browsing` (Ardia) or the host's built-in browser adapter. Never write a homemade shell CDP or browser-driver script.
+- **Browser automation**: Follow `agent-browsing` (Aside) or the host's built-in browser adapter. Never write a homemade shell CDP or browser-driver script.
 - **Lab perf & a11y**: Run local Lighthouse first (`npx --yes lighthouse@12.8.2` against local or preview URLs only; its accessibility audit runs axe-core). Never chase a Lighthouse 100 as an end in itself.
 - **Brand fidelity**: Never replace on-brand design with generic cards or stock layout slop. Never remove a public URL or redirect without compatibility evidence and user approval.
 - **Root cause**: Name shared causes once in `evidence.md`; never sleep-for-race or hide an ID as a "fix."
@@ -57,10 +57,10 @@ Use only adapters present in `adapters.json` (`skill` via Skill tool, `read-file
 | Need | Adapter |
 | --- | --- |
 | Whole-repo conductor | `repo-upgrade --audit-only` (still run applicable web modules; no implicit PR) |
-| Browser automation | `agent-browsing` (Ardia) or host built-in browser; never shell CDP |
+| Browser automation | `agent-browsing` (Aside) or host built-in browser; never shell CDP |
 | Security lane | `security-audit` (module 07 still owns BOLA, webhooks, headers) |
 | UI & accessibility review | `web-design-guidelines`, `impeccable` |
 | Lab a11y & performance | Local Lighthouse first (`npx --yes lighthouse@12.8.2` on local/preview URLs) |
 | Model-check a high-rank machine | `statechart` (`statechartCommand` from `adapters.json`; requires `statechartReady: true`) |
 | Diff blast radius & review | `blast-radius`, `ponytail-review`, `tdd` |
-| Adversarial & persona QA | `interrogate`, `arena`, `launch-qa-five-personas`, `preship-four-personas` (recommend unless user named them) |
+| Adversarial, formal-gen & persona QA | `interrogate`, `arena`, `create-formal-verification-skill`, `launch-qa-five-personas`, `preship-four-personas` (recommend unless user named them) |

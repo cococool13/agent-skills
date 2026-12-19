@@ -20,7 +20,7 @@ Why not build in Docs directly: Docs API tools cannot set paragraph spacing, tab
 
 ## Route B: the template doc
 
-A private Doc named "Long Read template" in the Drive folder "Doc Style" holds every style, a list, and a table. Its side margins are still 1 inch; set them to 1.25 inches by hand (File -> Page setup) or use Route A.
+A private Doc named "Long Read template" in the Drive folder "Doc Style" holds every style, a list, and a table. Its side margins are still 1 inch; set them to 1.375 inches by hand (File -> Page setup) or use Route A.
 
 1. `copy_file` (Drive) with the template `fileId`, `title`, and `parentId`.
 2. `read_document` (Docs) on the copy to get indexes.
@@ -32,19 +32,14 @@ A private Doc named "Long Read template" in the Drive folder "Doc Style" holds e
 1. Read it (`read_document` or `DownloadFile` as `.docx`), then run `check_doc.py before.docx`. Never edit a shared Doc in place to experiment; work on an export or copy.
 2. Run the cut and plain-copy passes on the text, keeping a copy of the original.
 3. Rebuild via Route A from the cut text (faster and cleaner than editing in place).
-4. If it must be edited in place (shared doc, comments, fixed URL): use `replace_text`/`delete_content`, `apply_paragraph_style`, `apply_text_style` (EB Garamond, `#141414`, clear stray bold, `#FFFFFF` background), `set_paragraph_format` (`START`, `lineSpacing` 110), `set_table_cell_shading` (`#FFFFFF`). Tell the user that table borders and cell padding require Route A.
+4. If it must be edited in place (shared doc, comments, fixed URL): use `replace_text`/`delete_content`, `apply_paragraph_style`, `apply_text_style` (IBM Plex Serif, `#181715`, clear stray bold, `#FFFFFF` background), `set_paragraph_format` (`START`, `lineSpacing` 115), `set_table_cell_shading` (`#FFFFFF`). Tell the user that table borders and cell padding require Route A.
 5. Re-run `check_doc.py` on a fresh export.
 
 ## Route D: .docx and PDF
 
-- **`.docx`**: `build_docx.py` output is the deliverable. Keep EB Garamond installed or export through Google Docs (which embeds it).
-- **PDF**: convert `.docx` with LibreOffice on a machine with EB Garamond installed, export PDF from Google Docs, or print the Route E HTML page from Chrome.
-  - On macOS, headless LibreOffice needs `FONTCONFIG_FILE` to see `~/Library/Fonts`:
-    ```bash
-    FONTCONFIG_FILE=/opt/homebrew/etc/fonts/fonts.conf soffice --headless --convert-to pdf out.docx
-    pdffonts out.pdf
-    ```
-  - Confirm every embedded font is `EBGaramond`. Open the PDF and inspect page 1 and a table page for wrapping and orphaned headings.
+- **`.docx`**: `build_docx.py` output is the deliverable. It embeds `IBM Plex Serif`, `IBM Plex Sans`, and `JetBrains Mono` inside `word/fonts/*.odttf` (ISO/IEC 29500-2 §14.2.1) so Word and LibreOffice render the exact faces without local installation. Pass `--no-embed` only if file size matters more than offline portability.
+- **PDF**: convert `.docx` with LibreOffice, export PDF from Google Docs, or print the Route E HTML page from Chrome (`--local-fonts` for offline deterministic rendering).
+  - On macOS, headless LibreOffice can convert `.docx` directly; check embedded fonts with `pdffonts out.pdf` to confirm `IBMPlexSerif`, `IBMPlexSans`, and `JetBrainsMono` (zero fallback to Liberation/DejaVu/Arial).
 - Customer-branded templates are a brand exception (`check_doc.py --brand`).
 
 ## Checker options (`check_doc.py`)
@@ -63,5 +58,5 @@ python3 "$HOME/.agents/skills/doc-style/check_doc.py" out.docx --allow-word unlo
 python3 "$HOME/.agents/skills/doc-style/check_doc.py" out.docx --copy-skip-tables
 ```
 
-- **Errors**: non-EB Garamond or theme font, body != 12.5 pt, oxblood off links, off-palette colours, fills/highlights, numbered headings, >3 heading levels, eyebrow labels, empty paragraphs, bold lead-ins, emoji, >2 em dashes/1000 words, rules, nested bullets, gridded tables, banned words/phrases, exclamation marks, subtitles/taglines, top meta/status lines, section intros, 3+ straight quotes, raw URLs, headings >2x budget.
+- **Errors**: non-spec or theme font (only `IBM Plex Serif`, `IBM Plex Sans`, `JetBrains Mono`), body != 11.5 pt, oxblood off links, off-palette colours, WCAG contrast < 4.5:1, fills/highlights, numbered headings, >3 heading levels, eyebrow labels, empty paragraphs, bold lead-ins, emoji, >2 em dashes/1000 words, rules, nested bullets, gridded tables, banned words/phrases, exclamation marks, subtitles/taglines, top meta/status lines, section intros, 3+ straight quotes, raw URLs, headings >2x budget.
 - **Warnings**: literal-sense words, stock clusters, filler transitions/hedges, weak leads, restated headings, headings over budget, Title Case, long sentences/paragraphs, flat rhythm, repeats, vague paragraphs, noun chains, long/bare lists, semicolons, label lines, thin sections, triads, high bold density, hyphen ranges, spaced hyphens, three dots, normal space before unit, generic link labels, unaligned numbers, missing page number, running header, cover/TOC, missing/long title, measure, cut ratio, dropped figures, margins, centred/justified text, off-scale headings, external stylesheet.

@@ -35,7 +35,7 @@ and storage cleanup are separate branches, not prerequisites.
    synthetic hook tests. Write outputs in this run directory.
 4. Never open protected config, auth, environment or transcript files to audit
    them. Use path/mode/link metadata and safe client-reported status. Do not run
-   inventory, mining, stackctl or `run-all.sh` live when their reads violate the
+   inventory, mining, or `run-all.sh` live when their reads violate the
    active policy. Mark the resulting coverage gap explicitly.
 5. Record tool/provider availability and configuration scope. A catalog entry,
    parser success or test pass is not authenticated or fresh-client proof.

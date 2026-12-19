@@ -1,4 +1,5 @@
 """Protected-main integration through one recorded PR; never bypass rules."""
+import subprocess
 import time
 
 import ship as core
@@ -40,7 +41,7 @@ def integrate(checkout, remote, main, journal: Journal, timeout=1800):
         journal.intent('candidate-push')
         try:
             core.run(checkout, 'push', remote, f'{candidate}:refs/heads/{branch}', timeout=180, env=core.NET_ENV)
-        except (OSError, TimeoutError):
+        except (OSError, subprocess.TimeoutExpired):
             pass
         if core.verify_remote(checkout, remote, branch).get('remote_sha') != candidate:
             raise Blocked('candidate push not confirmed; reconcile before continuing')

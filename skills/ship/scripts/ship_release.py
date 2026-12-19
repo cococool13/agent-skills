@@ -193,7 +193,7 @@ def cloudflare(checkout: Path, config: dict, profile: dict, journal: Journal):
     if artifact_digests(checkout, profile.get('artifacts', [])) != journal.data['artifacts']:
         raise Blocked('artifacts changed during upload; do not promote unvalidated output')
     version = journal.data['version_id']
-    probe = read_json(substitute(config['probe'], journal), cwd)
+    probe = read_json(substitute(config['probe'], journal), cwd, account)
     if not isinstance(probe, dict) or probe.get('sha') != journal.data['sha'] or probe.get('version') != version or probe.get('verified') is not True:
         raise Blocked('uploaded-version smoke probe did not verify the validated commit and version; no promotion started')
     journal.save(version_probe={'sha': probe['sha'], 'version': version, 'verified': True})

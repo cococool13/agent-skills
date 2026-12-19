@@ -22,7 +22,7 @@ Never read `.env*`, `.dev.vars`, or credential files.
 - **RevenueCat MCP**: products, entitlements, offerings, packages, and store state per product.
 - **App Store Connect (`asc` CLI, read-only)**:
   - `asc apps list` (resolve app ID)
-  - `asc subscriptions list --app <APP_ID>` and `asc subscriptions prices list --id <SUB_ID>`
+  - `asc subscriptions list --app <APP_ID>` and `asc subscriptions pricing prices list --subscription-id <SUB_ID> --resolved --territory USA`
   - `asc iap list --app <APP_ID>`
   - Project read-only `asc` helper scripts when present.
 - **PostHog MCP**: purchase, trial, paywall, and churn events sent by the app, using a **14-day** lookback for active volume and a **30-day** lookback for low-volume or churn events (report last-seen timestamp and count).

@@ -4,13 +4,13 @@ Walk the scoped tree once. Write `map.md` and `coverage.md`. Infer app kind and 
 
 ## Detect kind
 
-| Kind | Typical signals | Extra emphasis |
-| --- | --- | --- |
-| SwiftUI app | `WindowGroup`, `@main` `App`, `NavigationStack` | Scene phase, scene storage, document groups |
-| AppKit app | `NSApplication`, nibs, `NSWindowController` | Window restoration, first responder, menu validation |
-| Menu bar extra | `LSUIElement`, `NSStatusItem`, accessory `MenuBarExtra` | Activation policy, click vs menu, screen changes |
-| Document app | `DocumentGroup`, `NSDocument`, UTTypes | File identity, versions, sandbox bookmarks |
-| Media / utility | AVFoundation, capture, processing pipelines | Permissions that are actually used, energy, cancellation |
+| Kind | Typical signals | Modules to load | Extra emphasis |
+| --- | --- | --- | --- |
+| SwiftUI app | `WindowGroup`, `@main` `App`, `NavigationStack` | 02–10 | Scene phase, scene storage, document groups |
+| AppKit app | `NSApplication`, nibs, `NSWindowController` | 02–10 | Window restoration, first responder, menu validation |
+| Menu bar extra | `LSUIElement`, `NSStatusItem`, accessory `MenuBarExtra` | 02–10 | Activation policy, click vs menu, screen changes |
+| Document app | `DocumentGroup`, `NSDocument`, UTTypes | 02–10 | File identity, versions, sandbox bookmarks |
+| Media / utility | AVFoundation, capture, processing pipelines | 02–10 | Permissions that are actually used, energy, cancellation |
 
 A target can match more than one row.
 

@@ -45,7 +45,7 @@ npx wrangler secret put <NAME>
 
 ## Verify & common failures
 
-Open the deployed URL in a real browser (`agent-browsing` / Ardia or built-in browser pane) and confirm the rendered change, not just HTTP 200. Watch for: missing `--env` or wrong `--project-name`, deploying from a preview worktree sharing a live Worker name, missing `nodejs_compat` / stale `compatibility_date`, stale CSP/`_headers` hashes, or incomplete `.assetsignore` on Workers Static Assets.
+Open the deployed URL in a real browser (`agent-browsing` / Aside or built-in browser pane) and confirm the rendered change, not just HTTP 200. Watch for: missing `--env` or wrong `--project-name`, deploying from a preview worktree sharing a live Worker name, missing `nodejs_compat` / stale `compatibility_date`, stale CSP/`_headers` hashes, or incomplete `.assetsignore` on Workers Static Assets.
 
 ## Report
 

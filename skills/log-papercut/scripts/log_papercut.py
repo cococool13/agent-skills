@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 CATEGORIES = ("ci-slow", "flake", "hook", "deploy", "e2e", "tooling")
-DEFAULT_LOG = Path.home() / "Projects/_ops/reports/papercuts.jsonl"
+DEFAULT_LOG = Path.home() / "src/_ops/reports/papercuts.jsonl"
 SECRET_RE = re.compile(r"(?:sk-[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN\b|Bearer\s+\S+)")
 DEDUPE_WINDOW = dt.timedelta(hours=24)
 

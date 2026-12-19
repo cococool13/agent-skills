@@ -50,12 +50,7 @@ ADAPTERS = {
     "create-formal-verification-skill": "pstack",
 }
 TOOLS = ["git", "python3", "node", "bun", "mise", "java", "npx", "wrangler"]
-TOOL_PROBES: dict[str, list[str] | None] = {
-    "xcodebuild": ["-version"],
-    "periphery": ["version"],
-    "codesign": None,
-    "spctl": None,
-}
+TOOL_PROBES: dict[str, list[str] | None] = {}
 
 
 def version_key(p: Path) -> tuple:

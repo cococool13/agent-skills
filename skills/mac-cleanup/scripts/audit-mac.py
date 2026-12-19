@@ -13,14 +13,13 @@ import plistlib
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 
 HOME = os.path.expanduser("~")
-PROJECTS = os.path.join(HOME, "Projects")
+PROJECTS = os.path.join(HOME, "src")
 PRUNE_DIRS = {"Credentials", ".ssh", ".gnupg", ".private_keys", ".Trash"}
-CLI_BINS = ("grok", "node", "pnpm", "uv", "python3", "git", "brew")
-UDID_RE = re.compile(r"^([0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})")
+CLI_BINS = ("grok", "node", "pnpm", "uv", "python3", "git", "brew", "ci", "mecca")
+UDID_RE = re.compile(r"^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})")
 
 SCOPE_SECTIONS = {
     "all": ("disk", "home", "projects", "tmpdir", "caches", "snapshots", "sim_pool", "launchagents", "cli_bins", "symlinks"),

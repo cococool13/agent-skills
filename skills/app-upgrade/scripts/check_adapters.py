@@ -40,7 +40,6 @@ ADAPTERS = {
     "diagnosing-bugs": None,
     "sim-pool": None,
     "slim-sim": None,
-    "ios-simulator-skill": None,
     "screen-time-api-engineer": None,
     "axiom-accessibility": None,
     "axiom-storekit": None,
@@ -54,9 +53,6 @@ ADAPTERS = {
 TOOLS = ["git", "python3", "node", "bun", "mise", "java", "xcodebuild", "npx"]
 TOOL_PROBES: dict[str, list[str] | None] = {
     "xcodebuild": ["-version"],
-    "periphery": ["version"],
-    "codesign": None,
-    "spctl": None,
 }
 
 

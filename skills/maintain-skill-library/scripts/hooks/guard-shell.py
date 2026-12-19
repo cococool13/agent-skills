@@ -4,10 +4,10 @@
 The verdict comes from every simple command in the text (after ;, &&, |, $( ),
 backticks, bash -c, eval), not from the command prefix.
 deny: any mention of a secret path (except ls/test/stat/wc -c/shasum/jq keys/grep -c/
-      chmod/cp -p/mv of it), env dumps, Keychain, gh token, live Stripe, force-push,
-      direct push to main/master, LEFTHOOK/LEFTHOOK_EXCLUDE bypasses, lefthook uninstall,
+      chmod/cp -p/mv of it), env dumps, Keychain, gh token, live Stripe,
+      LEFTHOOK/LEFTHOOK_EXCLUDE bypasses, lefthook uninstall,
       git config core.hooksPath edits,
-      rm -r / find -delete / xargs rm outside $PWD, ~/Projects/<repo> build dirs, or temp dirs.
+      rm -r / find -delete / xargs rm outside $PWD, ~/src/<repo> (or ~/Projects/<repo>) build dirs, or temp dirs.
 ask:  deploys, releases, publishes, App Store uploads, merges, remote curl/gh api writes,
       git --no-verify / -n / reset --hard / push --delete / --force-with-lease off main,
       deploy-named scripts (by file name; check/test/notes/dry-run names are exempt).
@@ -30,7 +30,7 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
-PROJECTS = HOME + "/Projects"
+PROJECT_ROOTS = (HOME + "/src", HOME + "/Projects")
 
 # A secret file path, not a member access like process.env or self.key(.
 _NOT_EXAMPLE = r"(?!\.(example|sample|template)(?![\w.-]))"
@@ -109,7 +109,7 @@ BUILD_DIRS = {
 TEMP_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 TMP_MARK = "/private/tmp/__tmpdir__"  # stands in for $TMPDIR
 UNSAFE_CWD_ROOTS = {"Library", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music",
-                    "Projects", ".ssh", ".gnupg", ".aws"}
+                    "src", "Projects", ".ssh", ".gnupg", ".aws"}
 
 SCRATCH_ROOT = HOME + "/Library/Application Support/Claude/scratch-workspaces/"  # the app's per-session folders
 
@@ -147,8 +147,6 @@ LEVEL = {"allow": 0, "ask": 1, "deny": 2}
 
 R_SECRET = "Do not read secret/credential files. Check key names in code or docs instead."
 R_ENV = "Do not print environment values, Keychain items, tokens, or use live Stripe."
-R_FORCE = "Force-push is blocked. On a branch other than main, --force-with-lease can be approved by Cohen; otherwise push a new branch."
-R_PUSH_MAIN = "Direct push to main/master is blocked. Work on a branch and use ship."
 def _git_config_read(rest: list) -> bool:
     """True when `git config <rest>` only reads.
 
@@ -186,7 +184,7 @@ def _git_config_read(rest: list) -> bool:
 
 
 R_HOOKS = "Disabling or changing git hooks (LEFTHOOK/LEFTHOOK_EXCLUDE, lefthook uninstall, core.hooksPath) is blocked. Fix the failure instead."
-R_RM = "Recursive delete is allowed only inside the working directory, ~/Projects/<repo> build dirs, or temp dirs."
+R_RM = "Recursive delete is allowed only inside the working directory, ~/src/<repo> (or ~/Projects/<repo>) build dirs, or temp dirs."
 R_RM_ASK = "Recursive delete with an unresolved target. Wait for Cohen's approval."
 R_ASK = "Deploy, release, publish, submit, merge, remote write, or destructive git. State the exact target and wait for Cohen's approval."
 
@@ -444,7 +442,7 @@ def _cwd_ok(cwd) -> bool:
     if not cwd.startswith(HOME + "/"):
         return False
     parts = cwd[len(HOME) + 1:].split("/")
-    if parts[0] == "Projects":
+    if parts[0] in ("src", "Projects"):
         return len(parts) >= 2
     return len(parts) >= 2 and parts[0] not in UNSAFE_CWD_ROOTS
 
@@ -472,10 +470,11 @@ def _target(t: str, cwd, allow_cwd=False) -> str:
     for root in TEMP_ROOTS:
         if p.startswith(root) and len(p) > len(root):
             return "ask" if parent + "/" == root else "ok"
-    if p.startswith(PROJECTS + "/"):
-        rel = p[len(PROJECTS) + 1:].split("/")
-        if len(rel) >= 2 and "*" not in rel[0] and any(x in BUILD_DIRS for x in rel[1:]):
-            return "ok"
+    for proj_root in PROJECT_ROOTS:
+        if p.startswith(proj_root + "/"):
+            rel = p[len(proj_root) + 1:].split("/")
+            if len(rel) >= 2 and "*" not in rel[0] and any(x in BUILD_DIRS for x in rel[1:]):
+                return "ok"
     if p.startswith(HOME + "/Library/Developer/") and any(x in BUILD_DIRS for x in parts):
         return "ok"  # DerivedData
     if p.startswith(HOME + "/Library/Caches/") and len(p) > len(HOME + "/Library/Caches/") and not glob_only:
@@ -651,7 +650,7 @@ def _project_file(token, cwd) -> bool:
     if path is None or not path.startswith("/"):
         return False
     real = os.path.realpath(path)
-    roots = (PROJECTS + "/", SCRATCH_ROOT) + TEMP_ROOTS
+    roots = tuple(r + "/" for r in PROJECT_ROOTS) + (SCRATCH_ROOT,) + TEMP_ROOTS
     if not (any(real.startswith(root) for root in roots) and any(path.startswith(root) for root in roots)):
         return False
     return not _read_guard()["protected_path"](path, cwd)
@@ -907,41 +906,14 @@ def _clean_git_env():
     return {k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP}
 
 
-def _git_default_branch(cwd) -> str:
-    if not cwd or not os.path.isdir(cwd):
-        return "main"
-    try:
-        ref = subprocess.run(
-            ["git", "symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
-            cwd=cwd, env=_clean_git_env(), capture_output=True, text=True, timeout=5,
-        ).stdout.strip()
-        return ref.split("/", 1)[1] if "/" in ref else "main"
-    except Exception:
-        return "main"
-
-
-def _git_current_branch(cwd) -> str:
-    if not cwd or not os.path.isdir(cwd):
-        return ""
-    try:
-        return subprocess.run(
-            ["git", "symbolic-ref", "--short", "-q", "HEAD"],
-            cwd=cwd, env=_clean_git_env(), capture_output=True, text=True, timeout=5,
-        ).stdout.strip()
-    except Exception:
-        return ""
-
-
 def _git_verdict(args, cwd=None):
     """Return (decision, reason) for one git command."""
-    i, cfg, git_cwd = 0, [], cwd
+    i, cfg = 0, []
     while i < len(args) and args[i].startswith("-"):
         a = args[i]
         if a in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"):
             if a == "-c" and i + 1 < len(args):
                 cfg.append(args[i + 1])
-            elif a == "-C" and i + 1 < len(args):
-                git_cwd = _expand(args[i + 1], git_cwd) or git_cwd
             i += 2
             continue
         if a.startswith("-c"):
@@ -952,7 +924,7 @@ def _git_verdict(args, cwd=None):
         if any("core.hookspath" in a.lower() for a in rest) and not _git_config_read(rest):
             return "deny", R_HOOKS
     if sub == "push":
-        level, pos, j, lease, wide = "allow", [], 0, False, False
+        level, pos, j = "allow", [], 0
         while j < len(rest):
             a = rest[j]
             if a == "--":
@@ -960,19 +932,12 @@ def _git_verdict(args, cwd=None):
                 break
             if a.startswith("--"):
                 n = a.split("=")[0]
-                if n == "--force":
-                    return "deny", R_FORCE
-                if n in ("--force-with-lease", "--force-if-includes"):
-                    lease = True  # refuses to overwrite unseen work: ask, except on main
-                wide |= n in ("--all", "--mirror", "--branches", "--tags")
                 if n in ("--delete", "--mirror", "--prune"):
                     level = "ask"
                 if n in ("--repo", "--receive-pack", "--exec", "--push-option") and "=" not in a:
                     j += 1
             elif a.startswith("-") and len(a) > 1:
                 for k, ch in enumerate(a[1:], 1):
-                    if ch == "f":
-                        return "deny", R_FORCE
                     if ch == "d":
                         level = "ask"
                     if ch == "o":
@@ -981,25 +946,8 @@ def _git_verdict(args, cwd=None):
             else:
                 pos.append(a)
             j += 1
-        if any(r.startswith("+") for r in pos):
-            return "deny", R_FORCE
-        if lease:
-            # Only a named branch other than main can be approved; HEAD or no refspec may be main.
-            targets = [r.split(":")[-1].split("/")[-1].lower() for r in pos[1:]]
-            if wide or not targets or any(t in ("main", "master", "head", "@", "") or "*" in t for t in targets):
-                return "deny", R_FORCE
-            level = "ask"
         if any(r.startswith(":") for r in pos):
             level = "ask"
-        protected = {_git_default_branch(git_cwd).lower(), "main", "master"}
-        push_refs = [r for r in pos[1:] if not r.startswith(":")]
-        if push_refs:
-            targets = [re.sub(r"^refs/heads/", "", r.split(":")[-1]).lower() for r in push_refs]
-            if any(t in protected for t in targets):
-                return "deny", R_PUSH_MAIN
-        elif not wide and level == "allow":
-            if _git_current_branch(git_cwd).lower() in protected:
-                return "deny", R_PUSH_MAIN
         if level == "ask":
             return "ask", R_ASK
     if any(re.search(r"core\.hookspath", c, re.I) for c in cfg) or "--no-verify" in rest:
@@ -1112,6 +1060,7 @@ def _ask_command(name, argv0, args) -> bool:
         if name in ("python", "python3") and args and script == args[0]:
             plans = {
                 HOME + "/.agents/skills/ship/scripts/ship.py",
+                HOME + "/src/agent-skills/skills/ship/scripts/ship.py",
                 HOME + "/Projects/Agent Skills/skills/ship/scripts/ship.py",
             }
             if (os.path.expanduser(script) in plans

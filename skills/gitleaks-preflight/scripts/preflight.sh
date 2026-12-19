@@ -42,7 +42,7 @@ if res.returncode != 0:
     sys.exit(0)
 files = [f for f in res.stdout.split("\0") if f]
 secret_re = re.compile(
-    r"(?:^|/)\.env(?:$|\.)|(?:^|/)\.dev\.vars$|(?:^|/)Secrets\.swift$|\.pem$|\.key$",
+    r"(?:^|/)\.env(?:$|\.)|(?:^|/)\.dev\.vars$|(?:^|/)Secrets\.(?:swift|xcconfig)$|(?:^|/)LocalSecrets\.plist$|(?:^|/)credentials\.json$|\.pem$|\.key$",
     re.I,
 )
 example_re = re.compile(r"(?:^|/)\.env(?:\.[^/]+)*\.(?:example|sample|template)$", re.I)

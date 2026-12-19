@@ -21,11 +21,11 @@ For original personal skills, also verify invocation mode (`disable-model-invoca
 
 ## 3. Change the smallest useful surface
 
-- **Original personal skills**: Edit in `~/src/agent-skills/skills/`, verify, then sync/update.
+- **Original personal skills**: Edit in `~/src/mecca/skills/` (canonical live store symlinked by all clients; mirror to `~/src/agent-skills/skills/` only when publishing upstream), verify, then run `mecca sync-clients`.
 - **Source-managed installs**: Preserve upstream bodies; keep deliberate local adaptations in `~/.agents/skill-overlays/instruction-edits.json` or `overlays/descriptions/` so updates stay conflict-checked.
 - **System and plugin packages**: Report defects upstream; keep caches intact.
 - **Project-local skills**: Follow the closest `AGENTS.md` and keep project knowledge local.
-- **Shared guard hooks**: Canonical source is `scripts/hooks/` including the Rust multi-call crate `scripts/hooks/agent-hooks/` (`cargo build --release`, hard-linked as `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `session-budget.py`, `stop-check.py` in `~/.agents/hooks/` with mode `500` and `chflags uchg`). Deploy only via `scripts/sync-hooks.sh`, which builds, stages, tests, lifts/restores `chflags uchg`, and re-tests installed copies.
+- **Shared guard hooks**: Canonical source is `scripts/hooks/` including the Rust multi-call crate `scripts/hooks/agent-hooks/` (`cargo build --release`, hard-linked as `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `session-budget.py`, `stop-check.py`, `lint-dirty.py` in `~/.agents/hooks/` with mode `500` and `chflags uchg`). Deploy only via `scripts/sync-hooks.sh`, which builds, stages, tests, lifts/restores `chflags uchg`, and re-tests installed copies.
 
 Keep retirements reversible and require explicit approval before deleting or archiving files.
 

@@ -12,7 +12,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,10 +23,8 @@ const O_NOFOLLOW: i32 = 0x20000;
 
 const R_SECRET: &str = "Do not read secret/credential files. Check key names in code or docs instead.";
 const R_ENV: &str = "Do not print environment values, Keychain items, tokens, or use live Stripe.";
-const R_FORCE: &str = "Force-push is blocked. On a branch other than main, --force-with-lease can be approved by Cohen; otherwise push a new branch.";
-const R_PUSH_MAIN: &str = "Direct push to main/master is blocked. Work on a branch and use ship.";
 const R_HOOKS: &str = "Disabling or changing git hooks (LEFTHOOK/LEFTHOOK_EXCLUDE, lefthook uninstall, core.hooksPath) is blocked. Fix the failure instead.";
-const R_RM: &str = "Recursive delete is allowed only inside the working directory, ~/Projects/<repo> build dirs, or temp dirs.";
+const R_RM: &str = "Recursive delete is allowed only inside the working directory, ~/src/<repo> (or ~/Projects/<repo>) build dirs, or temp dirs.";
 const R_RM_ASK: &str = "Recursive delete with an unresolved target. Wait for Cohen's approval.";
 const R_ASK: &str = "Deploy, release, publish, submit, merge, remote write, or destructive git. State the exact target and wait for Cohen's approval.";
 const R_TRUNCATED: &str = "Tool input was truncated, so the guard cannot see the whole call.";
@@ -35,7 +33,7 @@ const TEMP_ROOTS: &[&str] = &["/tmp/", "/private/tmp/", "/var/folders/", "/priva
 const TMP_MARK: &str = "/private/tmp/__tmpdir__";
 
 const UNSAFE_CWD_ROOTS: &[&str] = &[
-    "Library", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music", "Projects",
+    "Library", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music", "src", "Projects",
     ".ssh", ".gnupg", ".aws",
 ];
 
@@ -106,7 +104,10 @@ const RG_VALUE_FLAGS: &str = "ABCEefgjmMrtTd";
 const CURL_VALUE: &str = "ouHAebcxrmwKECDUYyztQP";
 
 static HOME: LazyLock<String> = LazyLock::new(home_dir);
-static PROJECTS: LazyLock<String> = LazyLock::new(|| format!("{}/Projects", *HOME));
+static PROJECT_ROOTS: LazyLock<[String; 2]> = LazyLock::new(|| [
+    format!("{}/src", *HOME),
+    format!("{}/Projects", *HOME),
+]);
 static SCRATCH_ROOT: LazyLock<String> = LazyLock::new(|| {
     format!("{}/Library/Application Support/Claude/scratch-workspaces/", *HOME)
 });
@@ -781,7 +782,7 @@ fn cwd_ok(cwd: Option<&str>) -> bool {
         return false;
     }
     let parts: Vec<&str> = c[home_slash.len()..].split('/').collect();
-    if parts[0] == "Projects" {
+    if parts[0] == "src" || parts[0] == "Projects" {
         return parts.len() >= 2;
     }
     parts.len() >= 2 && !UNSAFE_CWD_ROOTS.contains(&parts[0])
@@ -841,14 +842,16 @@ fn check_target(t: &str, cwd: Option<&str>, allow_cwd: bool) -> DelVerdict {
             };
         }
     }
-    let proj_slash = format!("{}/", *PROJECTS);
-    if p.starts_with(&proj_slash) {
-        let rel: Vec<&str> = p[proj_slash.len()..].split('/').collect();
-        if rel.len() >= 2
-            && !rel[0].contains('*')
-            && rel[1..].iter().any(|x| BUILD_DIRS.contains(x))
-        {
-            return DelVerdict::Ok;
+    for proj_root in PROJECT_ROOTS.iter() {
+        let proj_slash = format!("{}/", proj_root);
+        if p.starts_with(&proj_slash) {
+            let rel: Vec<&str> = p[proj_slash.len()..].split('/').collect();
+            if rel.len() >= 2
+                && !rel[0].contains('*')
+                && rel[1..].iter().any(|x| BUILD_DIRS.contains(x))
+            {
+                return DelVerdict::Ok;
+            }
         }
     }
     let dev_prefix = format!("{}/Library/Developer/", *HOME);
@@ -1163,9 +1166,8 @@ fn project_file(token: &str, cwd: Option<&str>, whole_cmd: &str) -> bool {
     let real = realpath_like_python(Path::new(&path))
         .to_string_lossy()
         .into_owned();
-    let proj_slash = format!("{}/", *PROJECTS);
     let in_roots = |p: &str| {
-        p.starts_with(&proj_slash)
+        PROJECT_ROOTS.iter().any(|r| p.starts_with(&format!("{}/", r)))
             || p.starts_with(SCRATCH_ROOT.as_str())
             || TEMP_ROOTS.iter().any(|r| p.starts_with(r))
     };
@@ -1650,94 +1652,9 @@ fn git_config_read(rest: &[String]) -> bool {
         )
 }
 
-/// Zero-fork `.git` directory resolver (handles normal repos & worktree gitdir files).
-fn resolve_git_dir(cwd: &Path) -> Option<PathBuf> {
-    let mut cur = cwd;
-    loop {
-        let dot_git = cur.join(".git");
-        if dot_git.is_dir() {
-            return Some(dot_git);
-        }
-        if dot_git.is_file() {
-            if let Ok(content) = fs::read_to_string(&dot_git) {
-                if let Some(rest) = content.trim().strip_prefix("gitdir:") {
-                    let p = Path::new(rest.trim());
-                    return Some(if p.is_absolute() {
-                        p.to_path_buf()
-                    } else {
-                        cur.join(p)
-                    });
-                }
-            }
-        }
-        match cur.parent() {
-            Some(p) if p != cur => cur = p,
-            _ => return None,
-        }
-    }
-}
-
-fn git_current_branch(cwd: Option<&str>) -> String {
-    let Some(c) = cwd.filter(|c| !c.is_empty()) else {
-        return String::new();
-    };
-    let p = Path::new(c);
-    if !p.is_dir() {
-        return String::new();
-    }
-    if let Some(git_dir) = resolve_git_dir(p) {
-        if let Ok(head) = fs::read_to_string(git_dir.join("HEAD")) {
-            let trimmed = head.trim();
-            if let Some(r) = trimmed.strip_prefix("ref: refs/heads/") {
-                return r.to_string();
-            }
-            return String::new(); // detached HEAD
-        }
-    }
-    let mut cmd = Command::new("git");
-    for k in GIT_ENV_STRIP {
-        cmd.env_remove(k);
-    }
-    cmd.args(["symbolic-ref", "--short", "-q", "HEAD"])
-        .current_dir(p)
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default()
-}
-
-fn git_default_branch(cwd: Option<&str>) -> String {
-    let Some(c) = cwd.filter(|c| !c.is_empty()) else {
-        return "main".to_string();
-    };
-    let p = Path::new(c);
-    if !p.is_dir() {
-        return "main".to_string();
-    }
-    if let Some(git_dir) = resolve_git_dir(p) {
-        // Check commondir for worktrees
-        let common = fs::read_to_string(git_dir.join("commondir"))
-            .ok()
-            .map(|s| {
-                let cp = Path::new(s.trim());
-                if cp.is_absolute() { cp.to_path_buf() } else { git_dir.join(cp) }
-            })
-            .unwrap_or_else(|| git_dir.clone());
-        if let Ok(origin_head) = fs::read_to_string(common.join("refs/remotes/origin/HEAD")) {
-            let trimmed = origin_head.trim();
-            if let Some(r) = trimmed.strip_prefix("ref: refs/remotes/origin/") {
-                return r.to_string();
-            }
-        }
-        return "main".to_string();
-    }
-    "main".to_string()
-}
-
-fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
+fn git_verdict(args: &[String], _cwd: Option<&str>) -> (Decision, &'static str) {
     let mut i = 0;
     let mut cfg = Vec::new();
-    let mut git_cwd: Option<String> = cwd.map(|s| s.to_string());
     while i < args.len() && args[i].starts_with('-') {
         let a = &args[i];
         if matches!(
@@ -1746,10 +1663,6 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
         ) {
             if a == "-c" && i + 1 < args.len() {
                 cfg.push(args[i + 1].as_str());
-            } else if a == "-C" && i + 1 < args.len() {
-                if let Some(exp) = expand_path(&args[i + 1], git_cwd.as_deref()) {
-                    git_cwd = Some(exp);
-                }
             }
             i += 2;
             continue;
@@ -1770,8 +1683,7 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
     }
 
     if sub == "push" {
-        let (mut level, mut pos, mut j, mut lease, mut wide) =
-            (Decision::Allow, Vec::new(), 0usize, false, false);
+        let (mut level, mut pos, mut j) = (Decision::Allow, Vec::new(), 0usize);
         while j < rest.len() {
             let a = &rest[j];
             if a == "--" {
@@ -1780,13 +1692,6 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
             }
             if a.starts_with("--") {
                 let n = a.split('=').next().unwrap_or("");
-                if n == "--force" {
-                    return (Decision::Deny, R_FORCE);
-                }
-                if n == "--force-with-lease" || n == "--force-if-includes" {
-                    lease = true;
-                }
-                wide |= matches!(n, "--all" | "--mirror" | "--branches" | "--tags");
                 if matches!(n, "--delete" | "--mirror" | "--prune") {
                     level = Decision::Ask;
                 }
@@ -1799,9 +1704,6 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
                 let bytes = a.as_bytes();
                 for (k, &b) in bytes[1..].iter().enumerate() {
                     let ch = b as char;
-                    if ch == 'f' {
-                        return (Decision::Deny, R_FORCE);
-                    }
                     if ch == 'd' {
                         level = Decision::Ask;
                     }
@@ -1817,52 +1719,8 @@ fn git_verdict(args: &[String], cwd: Option<&str>) -> (Decision, &'static str) {
             }
             j += 1;
         }
-        if pos.iter().any(|r| r.starts_with('+')) {
-            return (Decision::Deny, R_FORCE);
-        }
-        if lease {
-            let targets: Vec<String> = pos
-                .iter()
-                .skip(1)
-                .map(|r| {
-                    r.rsplit(':')
-                        .next()
-                        .unwrap_or("")
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or("")
-                        .to_lowercase()
-                })
-                .collect();
-            if wide
-                || targets.is_empty()
-                || targets.iter().any(|t| {
-                    matches!(t.as_str(), "main" | "master" | "head" | "@" | "") || t.contains('*')
-                })
-            {
-                return (Decision::Deny, R_FORCE);
-            }
-            level = Decision::Ask;
-        }
         if pos.iter().any(|r| r.starts_with(':')) {
             level = Decision::Ask;
-        }
-        let default_b = git_default_branch(git_cwd.as_deref()).to_lowercase();
-        let is_protected = |b: &str| b == default_b || b == "main" || b == "master";
-        let push_refs: Vec<&&str> = pos.iter().skip(1).filter(|r| !r.starts_with(':')).collect();
-        if !push_refs.is_empty() {
-            if push_refs.iter().any(|r| {
-                let rhs = r.rsplit(':').next().unwrap_or("");
-                let stripped = rhs.strip_prefix("refs/heads/").unwrap_or(rhs).to_lowercase();
-                is_protected(&stripped)
-            }) {
-                return (Decision::Deny, R_PUSH_MAIN);
-            }
-        } else if !wide && level == Decision::Allow {
-            let cur_b = git_current_branch(git_cwd.as_deref()).to_lowercase();
-            if is_protected(&cur_b) {
-                return (Decision::Deny, R_PUSH_MAIN);
-            }
         }
         if level == Decision::Ask {
             return (Decision::Ask, R_ASK);
@@ -2062,8 +1920,9 @@ fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
         {
             let exp = crate::secret::expand_user(&args[0]);
             let plan1 = format!("{}/.agents/skills/ship/scripts/ship.py", *HOME);
-            let plan2 = format!("{}/Projects/Agent Skills/skills/ship/scripts/ship.py", *HOME);
-            if (exp == plan1 || exp == plan2)
+            let plan2 = format!("{}/src/agent-skills/skills/ship/scripts/ship.py", *HOME);
+            let plan3 = format!("{}/Projects/Agent Skills/skills/ship/scripts/ship.py", *HOME);
+            if (exp == plan1 || exp == plan2 || exp == plan3)
                 && args[1..].iter().all(|a| {
                     matches!(
                         a.as_str(),

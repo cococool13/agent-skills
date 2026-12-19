@@ -116,6 +116,9 @@ def apply_description_overlays() -> None:
             continue
         if name in NESTED_SKILL_PATHS:
             skill = NESTED_SKILL_PATHS[name]
+        elif "__" in name:
+            parent, child = name.split("__", 1)
+            skill = AGENTS / parent / "skills" / child / "SKILL.md"
         else:
             skill = AGENTS / name / "SKILL.md"
         if skill.parent.is_symlink():

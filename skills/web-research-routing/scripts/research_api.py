@@ -105,10 +105,10 @@ def poll_parallel_result(run_id, fetcher, timeout_s=180, poll_interval_s=5, slee
     while True:
         status_code, data = fetcher(result_url)
         state = str(data.get("status", "")).lower() if isinstance(data, dict) else ""
-        if status_code == 200 and state not in ("queued", "running", "pending", "in_progress"):
-            return data
         if state in ("failed", "error", "cancelled"):
             raise RuntimeError(f"Parallel run {run_id} ended with status '{state}': {json.dumps(data)[:300]}")
+        if status_code == 200 and state not in ("queued", "running", "pending", "in_progress"):
+            return data
         remaining = deadline - clock_fn()
         if remaining <= 0:
             raise TimeoutError(f"Parallel run {run_id} timed out after {timeout_s}s (still {state or status_code})")

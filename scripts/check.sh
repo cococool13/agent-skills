@@ -55,6 +55,7 @@ echo '== Personal skill script selftests and unit tests'
 bash skills/gitleaks-preflight/scripts/preflight.sh --selftest
 bash skills/ai-stack-audit/scripts/run-all.sh --selftest
 python3 -B skills/human-writing/lint.py --selftest
+python3 -B -m unittest discover -s skills/human-writing/tests -p 'test_*.py'
 python3 -B skills/neon-writer/scripts/check_neon_output.py --selftest
 python3 -B skills/doc-style/tests/run_tests.py
 python3 -B skills/web-research-routing/scripts/research_api.py --selftest

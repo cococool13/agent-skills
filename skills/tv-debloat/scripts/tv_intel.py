@@ -12,7 +12,7 @@ import pathlib
 import re
 import socket
 import subprocess
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 # Common TV / streaming-box MAC OUI prefixes (first 3 octets uppercase)
 TV_OUI_VENDORS: Dict[str, Tuple[str, str]] = {

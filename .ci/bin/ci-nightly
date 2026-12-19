@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# ci-nightly [repo-dir...]   (default: every git repo directly under ~/Projects with a justfile)
+# ci-nightly [repo-dir...]   (default: every git repo directly under ~/src with a justfile)
 # For each repo, on origin/<default> in ci-check's cached worktree:
 #   just check, then every `*-full` recipe the repo defines.
-# Writes ~/Projects/_ops/reports/ci/nightly/<date>.md. Never pushes, merges or deploys.
+# Writes ~/src/_ops/reports/ci/nightly/<date>.md. Never pushes, merges or deploys.
 # PR checks skip what a diff cannot reach, so this run is what proves each main commit in
 # full. A repo it could not check (fetch failed, disk nearly full) is reported and counted,
 # never left looking like a pass. CI_NIGHTLY_MIN_FREE_GB (default 5) is the disk floor.
@@ -11,14 +11,14 @@ set -uo pipefail
 taskpolicy -b -p $$ 2>/dev/null || true
 # The 7:00 cutoff only ends a run that began overnight; a run started by hand in the daytime is never cut off.
 start_h=$((10#$(date +%H)))
-out_dir="${CI_NIGHTLY_DIR:-$HOME/Projects/_ops/reports/ci/nightly}"
+out_dir="${CI_NIGHTLY_DIR:-$HOME/src/_ops/reports/ci/nightly}"
 mkdir -p "$out_dir"
 report="$out_dir/$(date +%F).md"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/ci"
 kit="${CI_KIT:-$HOME/.agents/ci}"
 repos=("$@")
 if [[ ${#repos[@]} -eq 0 ]]; then
-  for d in "$HOME"/Projects/*/; do
+  for d in "$HOME"/src/*/; do
     [[ -e "$d/.git" ]] && repos+=("${d%/}")
   done
 fi

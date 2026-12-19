@@ -98,6 +98,7 @@ def main():
         before = None
         last_state = None
         running = False
+        wait_t0 = time.time()
         for _ in range(20):
             before = step(
                 "capture_before",
@@ -105,12 +106,14 @@ def main():
                 {"interactSessionKey": key, "interactionCommand": "w 0.5"},
             )
             try:
-                last_state = json.loads(text(before)).get("applicationState")
+                data = json.loads(text(before))
+                last_state = data.get("applicationState") if isinstance(data, dict) else None
             except ValueError:
                 last_state = None
             if last_state == "Running":
                 running = True
                 break
+        timings["capture_before"] = round(time.time() - wait_t0, 1)
         if not running:
             sys.exit(f"App never reached applicationState='Running' after 20 polls (last state: {last_state!r}); refusing to tap SpringBoard.")
 

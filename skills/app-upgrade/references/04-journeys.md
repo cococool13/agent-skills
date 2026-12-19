@@ -8,7 +8,7 @@ For each important flow in `map.md`, fill this matrix. A blank cell is a gap. Wr
 
 Write what the user sees and what the store looks like after each cell, not "it should work."
 
-Drive the cells you can for real: iOS in the simulator (`ios-simulator-skill`, or the MobileBuildMCP / iOS Simulator tools), web views and local servers in a browser (the built-in browser pane or Playwright). Use local builds and fixtures only. A cell you read from code instead of running is labeled `static`; a cell that needs a real device is labeled `device-gap`.
+Drive the cells you can for real: iOS in the simulator (`sim-pool` / `slim-sim`, Device MCP, or MobileBuildMCP), web views and local servers in a browser (`agent-browsing` / Aside or the built-in browser pane). Use local builds and fixtures only. A cell you read from code instead of running is labeled `static`; a cell that needs a real device is labeled `device-gap`.
 
 ## What to look for
 

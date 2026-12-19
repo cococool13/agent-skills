@@ -13,14 +13,15 @@ Adapted from RoundtableSpace's 5-persona QA pattern: evidence required, blockers
 
 - **URL:** the real deployed or preview URL (Cloudflare preview or production). Never a local mock, static screenshot, or source code alone.
 - **First success:** the one thing a new visitor came to do (e.g., claim an offer, start test-mode checkout, sign up, download the app). Take it from the project's `AGENTS.md` / brief, or state your pick in one line.
-- **Browser:** use `agent-browsing` (Ardia) first, then Playwright or Chrome DevTools MCP if Ardia is unavailable. If no browser connects, stop and report `"Launch QA did not run: no browser"`. Do not judge from code.
+- **Browser:** use `agent-browsing` (Aside) first, or the built-in browser pane if Aside is unavailable. If no browser connects, stop and report `"Launch QA did not run: no browser"`. Do not judge from code.
 
 ## Preflight (1 command before launching personas)
 
 Verify the URL responds cleanly and legal routes exist before spending browser turns:
 
 ```bash
-for p in "" "/privacy" "/terms"; do printf "%-10s " "${p:-/}"; curl -sSIL -o /dev/null -w "%{http_code} -> %{url_effective}\n" "<URL>${p}"; done
+BASE="<URL>"; BASE="${BASE%/}"
+for p in "" "/privacy" "/terms"; do printf "%-10s " "${p:-/}"; curl -sSL -o /dev/null -w "%{http_code} -> %{url_effective}\n" "${BASE}${p}"; done
 ```
 
 Also check for Workers preview vs production mismatches (wrong checkout/API host, stale preview links, or missing env config) when testing a preview URL.

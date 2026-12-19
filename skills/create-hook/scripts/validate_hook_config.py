@@ -146,11 +146,14 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         bad = Path(tmp) / "bad.json"
         bad.write_text("{not valid json", encoding="utf-8")
+        old_argv = sys.argv
         try:
-            json.loads(bad.read_text(encoding="utf-8"))
-            failures.append("bad json unexpectedly parsed")
-        except json.JSONDecodeError:
-            pass
+            sys.argv = ["validate_hook_config.py", str(bad), "--client", "codex"]
+            rc = main()
+            if rc != 1:
+                failures.append(f"bad json expected exit 1, got {rc}")
+        finally:
+            sys.argv = old_argv
 
     if failures:
         print("FAIL")

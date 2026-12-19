@@ -28,7 +28,7 @@ selftest() {
   local t; t="$(mktemp -d)"
   trap 'rm -rf "$t"' RETURN
   local fh="$t/home"; mkdir -p "$fh/.claude/skills" "$fh/.agents/skills/s1" "$fh/.agents/skills/s2" \
-    "$fh/.codex" "$fh/.cursor" "$fh/Library/LaunchAgents" "$fh/Projects/r1/.git" "$fh/Projects/r2" \
+    "$fh/.codex" "$fh/.cursor" "$fh/Library/LaunchAgents" "$fh/src/r1/.git" "$fh/src/r2" \
     "$fh/Library/Application Support/Claude" "$t/out"
   local fake="FAKEVAL""selftest0123456789abcdefXYZ"
   printf '%s\n' "---" "name: s1" "---" > "$fh/.agents/skills/s1/SKILL.md"
@@ -177,8 +177,8 @@ kv launch_agents.labels "$(printf '%s\n' "$labels" | lines_to_json)"
 kv launch_agents.count "$(printf '%s\n' "$labels" | grep -c . || true)"
 
 # ---- projects
-kv projects.top_level "$(find "$H/Projects" -mindepth 1 -maxdepth 1 ! -name '.*' 2>/dev/null | wc -l | tr -d ' ')"
-kv projects.git_repos "$(find "$H/Projects" -maxdepth 3 -name .git -prune 2>/dev/null | wc -l | tr -d ' ')"
+kv projects.top_level "$(find "$H/src" -mindepth 1 -maxdepth 1 ! -name '.*' 2>/dev/null | wc -l | tr -d ' ')"
+kv projects.git_repos "$(find "$H/src" -maxdepth 3 -name .git -prune 2>/dev/null | wc -l | tr -d ' ')"
 
 # ---- backup copies in agent config dirs (count only) and config hash prefixes (never content)
 kv configs.bak_files "$(find "$H/.claude" "$H/.codex" "$H/.cursor" "$H/.agents" -maxdepth 2 -name '*.bak*' 2>/dev/null | wc -l | tr -d ' ')"

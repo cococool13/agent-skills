@@ -28,7 +28,7 @@ Follow `references/00-run-contract.md` for invocation parsing, modes (report by 
 - **Privacy & TCC**: Never run `tccutil reset` or wipe the user's privacy decisions.
 - **Distribution & signing**: Never assume App Sandbox; infer distribution (App Store vs Developer ID) from entitlements and project config. Never submit for notarization, staple a release ticket, upload to App Store Connect, or publish an appcast unless explicitly requested—point notarization tasks to `asc-notarization`. Never invent a notarization-submit command.
 - **User data & secrets**: Never read Sparkle private keys or Keychain values. Never open or mutate real `~/Library` app support, preferences, or logs as a fixture; use a temp directory.
-- **GUI verification**: When verifying live macOS windows, menus, or accessibility trees, prefer `cua-driver` if installed.
+- **GUI verification**: When verifying live macOS windows, menus, or accessibility trees, prefer `agent-browsing` (Aside / `aside-computer-use`).
 - **Root cause**: Name shared causes once in `evidence.md`; never sleep-for-race or hide a permission as a "fix."
 
 ## Phases
@@ -58,10 +58,10 @@ Use only adapters present in `adapters.json` (`skill` via Skill tool, `read-file
 | --- | --- |
 | Whole-repo conductor | `repo-upgrade --audit-only` (still run applicable Mac modules; no implicit PR or ship) |
 | Security lane | `security-audit` (module 10 still owns IPC, Keychain, URL schemes) |
-| Native Mac GUI / AX inspection | `cua-driver` |
+| Native Mac GUI / AX inspection | `agent-browsing` (Aside / `aside-computer-use`) |
 | Developer ID signing & notarization | `asc-notarization` (handoff only; do not submit during audit) |
 | Swift & Apple specialists | `swiftui-expert-skill`, `swift-concurrency`, `swiftdata-pro`, `swift-testing-pro`, `axiom-accessibility`, `axiom-storekit` |
 | Slow builds | `xcode-build-orchestrator` (report only; fixes need approval) |
 | Model-check a high-rank machine | `statechart` (`statechartCommand` from `adapters.json`; requires `statechartReady: true`) |
 | Diff blast radius & review | `blast-radius`, `ponytail-review`, `tdd` |
-| Adversarial review | `interrogate`, `arena` (only if user named them; otherwise suggest `/pstack:interrogate`) |
+| Adversarial / formal-gen | `interrogate`, `arena`, `create-formal-verification-skill` (only if user named them; otherwise suggest `/pstack:interrogate`) |

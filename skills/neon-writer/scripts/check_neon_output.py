@@ -132,7 +132,11 @@ def main():
     if a.selftest:
         sys.exit(run_selftest())
 
-    text = open(a.file, encoding="utf-8", errors="ignore").read() if a.file else sys.stdin.read()
+    if a.file:
+        with open(a.file, encoding="utf-8", errors="ignore") as f:
+            text = f.read()
+    else:
+        text = sys.stdin.read()
     res = check_text(text, max_chars=a.max_chars)
     if a.json:
         print(json.dumps(res, indent=2))

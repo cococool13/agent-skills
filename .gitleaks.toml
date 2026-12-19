@@ -13,13 +13,13 @@ description = "Generated and vendored trees — not authored source"
 paths = [
   '''(^|/)node_modules/''',
   '''(^|/)target/''',
-  '''(^|/)\\.next/''',
+  '''(^|/)\.next/''',
   '''(^|/)out/''',
   '''(^|/)dist/''',
-  '''(^|/)\\.turbo/''',
+  '''(^|/)\.turbo/''',
   '''(^|/)coverage/''',
-  '''(^|/)\\.wrangler/''',
-  '''(^|/)\\.claude/worktrees/''',
+  '''(^|/)\.wrangler/''',
+  '''(^|/)\.claude/worktrees/''',
   '''(^|/)\.worktrees/''',
   '''(^|/)worktrees/''',
 ]
