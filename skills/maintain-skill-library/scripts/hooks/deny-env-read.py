@@ -344,7 +344,7 @@ def main() -> None:
     base = os.path.basename(path)
     resolved = os.path.realpath(os.path.join(cwd, os.path.expanduser(path)))
     deny = protected_path(path, cwd) or secret_name(path) or secret_name(resolved)
-    reason = "Do not read secret/credential files. Check key names only, never values."
+    reason = "Protected file. Use mecca permissions for client defaults or check key names in docs without exposing values."
     if not deny and tool in SEARCH_TOOLS:
         tool_input = _tool_input(data)
         globs = [str(tool_input[key]) for key in ("glob", "include", "Includes") if tool_input.get(key)]

@@ -92,7 +92,7 @@ ASK = [
     # Remote code run straight from the network.
     r"\b(curl|wget)\b[^\n;&]*\|\s*(sudo\s+)?(sh|bash|zsh|dash|python3?)\b",
     r"\b(sh|bash|zsh|dash)\b[^\n;&|]*(<\(|\$\(|`)\s*(curl|wget)\b",
-    r"\bcargo\s+publish\b",
+    r"\bcargo\s+publish\b(?![ \t]+(?:--dry-run|--help|-h)(?=[ \t;&|]|$))",
     r"\btwine\s+upload\b",
     r"\basc\.py\b.*(--yes|review-send|submit)",
     r"\basc\s+.*--submit\b",  # asc publish appstore --submit
@@ -145,7 +145,7 @@ OPS = ["&&", "||", ";;", "|&", "&>>", "&>", ">>", "<<<", "<<", ">&", "<&", ">|",
 REDIRS = {"&>>", "&>", ">>", "<<<", "<<", ">&", "<&", ">|", ">", "<"}
 LEVEL = {"allow": 0, "ask": 1, "deny": 2}
 
-R_SECRET = "Do not read secret/credential files. Check key names in code or docs instead."
+R_SECRET = "Protected file. Use mecca permissions for client defaults or check key names in docs without exposing values."
 R_ENV = "Do not print environment values, Keychain items, tokens, or use live Stripe."
 def _git_config_read(rest: list) -> bool:
     """True when `git config <rest>` only reads.
@@ -185,8 +185,9 @@ def _git_config_read(rest: list) -> bool:
 
 R_HOOKS = "Disabling or changing git hooks (LEFTHOOK/LEFTHOOK_EXCLUDE, lefthook uninstall, core.hooksPath) is blocked. Fix the failure instead."
 R_RM = "Recursive delete is allowed only inside the working directory, ~/src/<repo> (or ~/Projects/<repo>) build dirs, or temp dirs."
-R_RM_ASK = "Recursive delete with an unresolved target. Wait for Cohen's approval."
-R_ASK = "Deploy, release, publish, submit, merge, remote write, or destructive git. State the exact target and wait for Cohen's approval."
+R_RM_ASK = "Resolve the delete target first. Ask only if the risk is new."
+R_REMOTE = "Remote action. If Cohen requested this target, use ~/.agents/hooks/approve-once.py --cwd DIR --command CMD and run once. Ask only for new risks."
+R_ASK = "Check scope. If Cohen explicitly requested this action and target, use ~/.agents/hooks/approve-once.py --cwd DIR --command CMD for that exact command, then run it once. Otherwise ask only for the new risk."
 
 
 class Verdict:
@@ -195,7 +196,7 @@ class Verdict:
         self.names = set()  # every command name seen, for whole-text rules
 
     def add(self, decision, reason):
-        if LEVEL[decision] > LEVEL[self.decision]:
+        if LEVEL[decision] > LEVEL[self.decision] or (decision == "ask" and self.reason == R_REMOTE):
             self.decision, self.reason = decision, reason
 
     def merge(self, other):
@@ -855,6 +856,8 @@ def _wrangler_risky(args) -> bool:
     p = (pos + ["", "", ""])[:3]
     if "--dry-run" in args and p[0] in ("deploy", "publish", "versions"):
         return False  # builds and reports, uploads nothing
+    if tuple(p) in (("kv", "key", "list"), ("kv", "namespace", "list"), ("r2", "bucket", "list"), ("d1", "migrations", "list")):
+        return False
     if p[0] in ("deploy", "publish", "rollback", "delete") or p[0].startswith("secret:"):
         return True
     if p[0] in ("pages", "versions", "triggers") and "deploy" in p[1:]:
@@ -1010,9 +1013,8 @@ def _deploy_named(text) -> bool:
 
 
 def _ask_command(name, argv0, args) -> bool:
-    # Parked hosts: any use needs Cohen, also through a wrapper (yarn vercel, doppler run -- vercel).
     if name in PARKED_HOSTS:
-        return True
+        return not (len(args) == 1 and args[0] in ("status", "whoami", "--help", "--version"))
     if any(a in PARKED_HOSTS for a in args) and name not in TEXT_ONLY | NAME_ONLY and not (
             name in ("npm", "yarn", "pnpm", "bun") and args[0] in PACKAGE_EDITS):
         return True
@@ -1021,11 +1023,15 @@ def _ask_command(name, argv0, args) -> bool:
     if name == "curl":
         return _curl_writes(args) and not _curl_local(args)
     if name == "wrangler":
+        if args and args[-1] in ("--help", "-h") and "--" not in args:
+            return False
         return _wrangler_risky(args)
     if name == "gh":
         return _gh_risky(args)
     if name in ("npm", "pnpm", "yarn", "bun"):
         pos = [a for a in args if not a.startswith("-")]
+        if name == "npm" and args == ["publish", "--dry-run"]:
+            return False
         if pos[:1] == ["publish"]:
             return True
         if pos[:1] in (["run"], ["run-script"]) and len(pos) > 1 and _deploy_named(pos[1]):
@@ -1152,7 +1158,8 @@ def analyze(text: str, cwd, depth=0, in_subst=False) -> Verdict:
         elif name == "lefthook" and any(a == "uninstall" for a in args if not a.startswith("-")):
             v.add("deny", R_HOOKS)
         elif _ask_command(name, argv0, args):
-            v.add("ask", R_ASK)
+            remote = name in ("wrangler", "gh", "curl") or name in PARKED_HOSTS
+            v.add("ask", R_REMOTE if remote else R_ASK)
         for nested in _nested(name, args):
             v.merge(analyze(nested, cwd, depth + 1, in_subst))
     return v
@@ -1320,6 +1327,9 @@ def main() -> None:
     if data.get("hook_event_name") == "PreToolUse" or data.get("hookEventName") == "PreToolUse":
         if decision == "allow":
             return  # no output: native permissions apply
+        if (decision == "ask" and reason == R_REMOTE and data.get("permission_mode") == "auto"
+                and data.get("tool_name") == "Bash" and "turn_id" not in data):
+            return  # defer to Claude Auto
         if decision == "ask" and "model" in data:
             decision = "deny"
         print(json.dumps({"hookSpecificOutput": {

@@ -21,12 +21,13 @@ const O_NOFOLLOW: i32 = 0x0100;
 #[cfg(not(target_os = "macos"))]
 const O_NOFOLLOW: i32 = 0x20000;
 
-const R_SECRET: &str = "Do not read secret/credential files. Check key names in code or docs instead.";
+const R_SECRET: &str = "Protected file. Use mecca permissions for client defaults or check key names in docs without exposing values.";
 const R_ENV: &str = "Do not print environment values, Keychain items, tokens, or use live Stripe.";
 const R_HOOKS: &str = "Disabling or changing git hooks (LEFTHOOK/LEFTHOOK_EXCLUDE, lefthook uninstall, core.hooksPath) is blocked. Fix the failure instead.";
 const R_RM: &str = "Recursive delete is allowed only inside the working directory, ~/src/<repo> (or ~/Projects/<repo>) build dirs, or temp dirs.";
-const R_RM_ASK: &str = "Recursive delete with an unresolved target. Wait for Cohen's approval.";
-const R_ASK: &str = "Deploy, release, publish, submit, merge, remote write, or destructive git. State the exact target and wait for Cohen's approval.";
+const R_RM_ASK: &str = "Resolve the delete target first. Ask only if the risk is new.";
+const R_ASK: &str = "Check scope. If Cohen explicitly requested this action and target, use ~/.agents/hooks/approve-once.py --cwd DIR --command CMD for that exact command, then run it once. Otherwise ask only for the new risk.";
+const R_REMOTE: &str = "Remote action. If Cohen requested this target, use ~/.agents/hooks/approve-once.py --cwd DIR --command CMD and run once. Ask only for new risks.";
 const R_TRUNCATED: &str = "Tool input was truncated, so the guard cannot see the whole call.";
 
 const TEMP_ROOTS: &[&str] = &["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"];
@@ -93,11 +94,6 @@ const PATH_KEYS: &[&str] = &[
 const WRANGLER_BOOL: &[&str] = &[
     "--remote", "--local", "--dry-run", "--minify", "--json", "--yes", "-y", "--preview", "--latest",
 ];
-const GIT_ENV_STRIP: &[&str] = &[
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-];
-
 const TOKEN_EDGE: &str = " \t\r\n'\"`()=,;<>|&";
 const TOKEN_META: &str = "{}*?[]$\\%!^~";
 const RG_VALUE_FLAGS: &str = "ABCEefgjmMrtTd";
@@ -268,7 +264,7 @@ fn matches_ask_pattern(shell: &str) -> bool {
             return true;
         }
     }
-    check_re!("cargo", r"(?i)\bcargo\s+publish\b");
+    check_re!("cargo", r"(?i)\bcargo\s+publish\b(?![ \t]+(?:--dry-run|--help|-h)(?=[ \t;&|]|$))");
     check_re!("twine", r"(?i)\btwine\s+upload\b");
     check_re!("asc.py", r"(?i)\basc\.py\b.*(--yes|review-send|submit)");
     if lower.contains("asc") && lower.contains("--submit") {
@@ -353,7 +349,7 @@ impl Verdict {
         }
     }
     fn add(&mut self, d: Decision, reason: &'static str) {
-        if d > self.decision {
+        if d > self.decision || (d == Decision::Ask && self.reason == R_REMOTE) {
             self.decision = d;
             self.reason = reason;
         }
@@ -1345,7 +1341,12 @@ fn search_options(name: &str, args: &[String], whole_cmd: &str) -> (bool, bool, 
     (name == "rg" && !unrestricted, follow, globs)
 }
 
-fn path_read_verdict(name: &str, args: &[String], cwd: Option<&str>, whole_cmd: &str) -> &'static str {
+// Only reuse successful walks within one parsed command. Never persist a verdict.
+type SafeScopes = HashSet<(String, String, bool, bool, Vec<String>)>;
+
+fn path_read_verdict(
+    name: &str, args: &[String], cwd: Option<&str>, whole_cmd: &str, safe: &mut SafeScopes,
+) -> &'static str {
     const READERS: &[&str] = &[
         "cat", "head", "tail", "less", "more", "sed", "awk", "gawk", "jq", "yq",
         "grep", "egrep", "fgrep", "rg", "ag", "ack", "base64", "xxd", "strings",
@@ -1395,18 +1396,17 @@ fn path_read_verdict(name: &str, args: &[String], cwd: Option<&str>, whole_cmd: 
                 .unwrap_or_default()
         });
         for token in &scopes {
-            let expanded = expand_path(token, cwd);
-            if expanded.is_none()
-                || unsafe_search_scope(
-                    expanded.as_deref().unwrap_or(""),
-                    &cwd_eff,
-                    respect_ignore,
-                    follow,
-                    &globs,
-                )
-            {
+            let Some(path) = expand_path(token, cwd) else {
+                return SCOPE_REASON;
+            };
+            let key = (path, cwd_eff.clone(), respect_ignore, follow, globs.clone());
+            if safe.contains(&key) {
+                continue;
+            }
+            if unsafe_search_scope(&key.0, &cwd_eff, respect_ignore, follow, &globs) {
                 return SCOPE_REASON;
             }
+            safe.insert(key);
         }
     }
     ""
@@ -1419,6 +1419,7 @@ fn secret_verdict(
     redirs: &[(String, String)],
     in_subst: bool,
     pipe_has_runner: bool,
+    safe: &mut SafeScopes,
     cwd: Option<&str>,
     whole_cmd: &str,
 ) -> &'static str {
@@ -1431,7 +1432,7 @@ fn secret_verdict(
             return R_SECRET;
         }
     }
-    let reason = path_read_verdict(name, args, cwd, whole_cmd);
+    let reason = path_read_verdict(name, args, cwd, whole_cmd, safe);
     if !reason.is_empty() {
         return reason;
     }
@@ -1539,6 +1540,9 @@ fn wrangler_risky(args: &[String]) -> bool {
     let p = [p0, p1, p2];
 
     if args.iter().any(|a| a == "--dry-run") && matches!(p0, "deploy" | "publish" | "versions") {
+        return false;
+    }
+    if matches!((p0, p1, p2), ("kv", "key" | "namespace", "list") | ("r2", "bucket", "list") | ("d1", "migrations", "list")) {
         return false;
     }
     if matches!(p0, "deploy" | "publish" | "rollback" | "delete") || p0.starts_with("secret:") {
@@ -1831,7 +1835,7 @@ fn deploy_named(text: &str) -> bool {
 
 fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
     if PARKED_HOSTS.contains(&name) {
-        return true;
+        return !(args.len() == 1 && matches!(args[0].as_str(), "status" | "whoami" | "--help" | "--version"));
     }
     if args.iter().any(|a| PARKED_HOSTS.contains(&a.as_str()))
         && !TEXT_ONLY.contains(&name)
@@ -1851,6 +1855,9 @@ fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
         return curl_writes(args) && !curl_local(args);
     }
     if name == "wrangler" {
+        if matches!(args.last().map(String::as_str), Some("--help" | "-h")) && !args.iter().any(|a| a == "--") {
+            return false;
+        }
         return wrangler_risky(args);
     }
     if name == "gh" {
@@ -1862,6 +1869,9 @@ fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
             .filter(|a| !a.starts_with('-'))
             .map(|s| s.as_str())
             .collect();
+        if name == "npm" && args == ["publish", "--dry-run"] {
+            return false;
+        }
         if pos.first() == Some(&"publish") {
             return true;
         }
@@ -2034,6 +2044,16 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
     }
     let segs = segments(lex(&cleaned));
     let norm: Vec<(Vec<String>, bool)> = segs.iter().map(|s| normalize(&s.argv)).collect();
+    let mut safe = SafeScopes::new();
+    // Count once per pipeline, excluding the current segment when consulting it.
+    let is_runner = |(argv, xargs): &(Vec<String>, bool)| {
+        *xargs || argv.first().is_some_and(|a| RUNNERS.contains(&cmd_name(a).as_str()))
+    };
+    let runner_flags: Vec<_> = norm.iter().map(is_runner).collect();
+    let mut runners = vec![0usize; segs.last().map_or(0, |s| s.pipe + 1)];
+    for (seg, &flag) in segs.iter().zip(&runner_flags) {
+        runners[seg.pipe] += usize::from(flag);
+    }
     let mut cur_cwd: Option<String> = cwd.map(|s| s.to_string());
 
     for (idx, seg) in segs.iter().enumerate() {
@@ -2056,12 +2076,7 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
             continue;
         }
         v.names.insert(name.clone());
-        let runner = segs.iter().enumerate().any(|(j, s)| {
-            s.pipe == seg.pipe
-                && j != idx
-                && (norm[j].1
-                    || (!norm[j].0.is_empty() && RUNNERS.contains(&cmd_name(&norm[j].0[0]).as_str())))
-        });
+        let runner = runners[seg.pipe] > usize::from(runner_flags[idx]);
         let sec_reason = secret_verdict(
             argv0,
             &name,
@@ -2069,6 +2084,7 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
             &seg.redirs,
             in_subst,
             runner,
+            &mut safe,
             cur_cwd.as_deref(),
             whole_cmd,
         );
@@ -2098,7 +2114,8 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
         {
             v.add(Decision::Deny, R_HOOKS);
         } else if ask_command(&name, argv0, args) {
-            v.add(Decision::Ask, R_ASK);
+            let remote = matches!(name.as_str(), "wrangler" | "gh" | "curl") || PARKED_HOSTS.contains(&name.as_str());
+            v.add(Decision::Ask, if remote { R_REMOTE } else { R_ASK });
         }
         for nested in nested_cmds(&name, args) {
             v.merge(analyze(&nested, cur_cwd.as_deref(), depth + 1, in_subst, whole_cmd));
@@ -2396,6 +2413,14 @@ pub fn run(_args: &[String]) -> i32 {
         || data.get("hookEventName").and_then(|v| v.as_str()) == Some("PreToolUse")
     {
         if decision == Decision::Allow {
+            return 0;
+        }
+        // Let Claude's Auto classifier review remote calls. Never emit an allow override.
+        if decision == Decision::Ask && reason == R_REMOTE
+            && data.get("permission_mode").and_then(Value::as_str) == Some("auto")
+            && data.get("tool_name").and_then(Value::as_str) == Some("Bash")
+            && !data.contains_key("turn_id")
+        {
             return 0;
         }
         if decision == Decision::Ask && data.contains_key("model") {

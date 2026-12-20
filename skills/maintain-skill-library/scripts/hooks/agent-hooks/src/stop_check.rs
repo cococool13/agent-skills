@@ -23,7 +23,7 @@ static FILE_LINE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-z0-9_./-]+\.[A-Za-z]{1,6}:[0-9]+").unwrap());
 static ERROR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)error|fail").unwrap());
 
-fn clean_git_cmd() -> Command {
+pub(crate) fn clean_git_cmd() -> Command {
     let mut cmd = Command::new("git");
     for k in GIT_ENV_STRIP {
         cmd.env_remove(k);
@@ -115,20 +115,6 @@ fn first_error_line(out: &str) -> String {
         .unwrap_or_else(|| "just check-fast failed".to_string())
 }
 
-/// Fast in-process git root lookup (no `git rev-parse` fork).
-fn find_git_root(cwd: &Path) -> Option<PathBuf> {
-    let mut cur = cwd;
-    loop {
-        if fs::symlink_metadata(cur.join(".git")).is_ok() {
-            return Some(cur.to_path_buf());
-        }
-        match cur.parent() {
-            Some(p) if p != cur => cur = p,
-            _ => return None,
-        }
-    }
-}
-
 fn which_just() -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     for dir in env::split_paths(&path_var) {
@@ -173,7 +159,7 @@ fn run_check(data: &Map<String, Value>) -> i32 {
     }
 
     // Fast path: walk up for .git in-process (<0.05ms, zero subprocesses).
-    let root = match find_git_root(cwd) {
+    let root = match crate::secret::find_git_root(cwd) {
         Some(r) => r,
         None => return allow_stop(host, ""),
     };
@@ -200,7 +186,7 @@ fn run_check(data: &Map<String, Value>) -> i32 {
     let dirty = match clean_git_cmd()
         .arg("-C")
         .arg(&root)
-        .args(["status", "--porcelain"])
+        .args(["--no-optional-locks", "status", "--porcelain"])
         .output()
     {
         Ok(o) => o,
