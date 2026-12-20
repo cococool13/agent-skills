@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, Read};
@@ -62,83 +63,101 @@ fn find_ty() -> Option<PathBuf> {
     }
 }
 
-fn dirty_files(cwd: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
-    let status_out = Command::new("git")
-        .args(["status", "--porcelain", "-z", "--untracked-files=all"])
-        .current_dir(cwd)
+#[derive(Default)]
+struct Targets {
+    ruff: Vec<PathBuf>,
+    ty: Vec<PathBuf>,
+    biome: Vec<PathBuf>,
+}
+
+fn dirty_files(cwd: &Path) -> Option<(PathBuf, Targets)> {
+    let root = crate::secret::find_git_root(&cwd.canonicalize().ok()?)?;
+    let status_out = crate::stop_check::clean_git_cmd()
+        .args([
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+        ])
+        .current_dir(&root)
         .output()
         .ok()?;
     if !status_out.status.success() {
         return None;
     }
 
-    let root_out = Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .current_dir(cwd)
-        .output()
-        .ok()?;
-    if !root_out.status.success() {
-        return None;
-    }
-    let root_str = String::from_utf8_lossy(&root_out.stdout).trim().to_string();
-    if root_str.is_empty() {
-        return None;
-    }
-    let root = PathBuf::from(root_str);
-
-    let entries: Vec<&[u8]> = status_out.stdout.split(|&b| b == 0).collect();
-    let mut files = Vec::new();
-    let mut i = 0;
-    while i < entries.len() && files.len() < MAX_FILES {
-        let entry = entries[i];
-        i += 1;
+    let mut entries = status_out.stdout.split(|&b| b == 0);
+    let mut files = Targets::default();
+    let mut configs = HashMap::new();
+    let mut count = 0;
+    while count < MAX_FILES {
+        let Some(entry) = entries.next() else { break };
         if entry.len() < 4 {
             continue;
         }
         let status = &entry[..2];
-        if status[0] == b'R' || status[0] == b'C' {
-            i += 1; // -z puts the old name next
+        if status.contains(&b'R') || status.contains(&b'C') {
+            entries.next(); // -z puts the old name next
         }
         if status[0] == b'D' || status[1] == b'D' {
             continue;
         }
-        let name = String::from_utf8_lossy(&entry[3..]);
-        let path = root.join(name.as_ref());
-        if path.is_file()
-            && !path
-                .components()
-                .any(|c| c.as_os_str() == "node_modules")
+        let Ok(name) = std::str::from_utf8(&entry[3..]) else {
+            continue;
+        };
+        let path = Path::new(name);
+        let Some(ext) = path.extension().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let python = ext.eq_ignore_ascii_case("py");
+        if !(python || BIOME_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
+            || path.components().any(|c| c.as_os_str() == "node_modules")
         {
-            files.push(path);
+            continue;
+        }
+        let dir = path.parent()?;
+        let (ruff, ty, biome) = *configs.entry(dir).or_insert_with(|| {
+            let file = root.join(path);
+            (
+                has_config(&file, &root, &["ruff.toml", ".ruff.toml", "pyproject.toml"]),
+                has_config(&file, &root, &["ty.toml", "pyproject.toml"]),
+                has_config(&file, &root, &["biome.json", "biome.jsonc"]),
+            )
+        });
+        if !(if python { ruff || ty } else { biome }) {
+            continue;
+        }
+        let file = root.join(path);
+        if !file.is_file() {
+            continue;
+        }
+        count += 1;
+        if python {
+            if ruff {
+                files.ruff.push(file.clone());
+            }
+            if ty {
+                files.ty.push(file);
+            }
+        } else {
+            files.biome.push(file);
         }
     }
     Some((root, files))
 }
 
 fn lint(cwd: &Path) -> Vec<String> {
-    let (root, files) = match dirty_files(cwd) {
-        Some(v) if !v.1.is_empty() => v,
-        _ => return Vec::new(),
+    let Some((root, files)) = dirty_files(cwd) else {
+        return Vec::new();
     };
     let mut errors = Vec::new();
-
-    let py_files: Vec<&PathBuf> = files
-        .iter()
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("py"))
-                .unwrap_or(false)
-                && has_config(p, &root, &["ruff.toml", ".ruff.toml", "pyproject.toml"])
-        })
-        .collect();
-
-    if !py_files.is_empty() {
+    if !files.ruff.is_empty() {
         if let Some(ruff) = find_in_path("ruff") {
             let mut cmd = Command::new(ruff);
             cmd.args(["check", "--output-format", "concise", "--no-fix"])
                 .current_dir(&root);
-            for f in &py_files {
+            for f in &files.ruff {
                 cmd.arg(f);
             }
             if let Ok(out) = cmd.output() {
@@ -156,23 +175,12 @@ fn lint(cwd: &Path) -> Vec<String> {
         }
     }
 
-    let ty_files: Vec<&PathBuf> = files
-        .iter()
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("py"))
-                .unwrap_or(false)
-                && has_config(p, &root, &["ty.toml", "pyproject.toml"])
-        })
-        .collect();
-
-    if !ty_files.is_empty() {
+    if !files.ty.is_empty() {
         if let Some(ty) = find_ty() {
             let mut cmd = Command::new(ty);
             cmd.args(["check", "--output-format", "concise"])
                 .current_dir(&root);
-            for f in &ty_files {
+            for f in &files.ty {
                 cmd.arg(f);
             }
             if let Ok(out) = cmd.output() {
@@ -192,21 +200,7 @@ fn lint(cwd: &Path) -> Vec<String> {
         }
     }
 
-    let biome_files: Vec<&PathBuf> = files
-        .iter()
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(|e| {
-                    let low = e.to_ascii_lowercase();
-                    BIOME_EXTS.contains(&low.as_str())
-                })
-                .unwrap_or(false)
-                && has_config(p, &root, &["biome.json", "biome.jsonc"])
-        })
-        .collect();
-
-    if !biome_files.is_empty() {
+    if !files.biome.is_empty() {
         if let Some(biome) = find_biome(&root) {
             let mut cmd = Command::new(biome);
             cmd.args([
@@ -215,7 +209,7 @@ fn lint(cwd: &Path) -> Vec<String> {
                 "--no-errors-on-unmatched",
             ])
             .current_dir(&root);
-            for f in &biome_files {
+            for f in &files.biome {
                 cmd.arg(f);
             }
             if let Ok(out) = cmd.output() {
@@ -262,6 +256,11 @@ fn selftest() -> i32 {
             .map_err(|e| format!("git init failed: {}", e))?;
         if !init.success() {
             return Err("git init returned nonzero".into());
+        }
+        for i in 0..MAX_FILES {
+            for ext in ["txt", "ts"] {
+                fs::write(dir.join(format!("a{i}.{ext}")), "").map_err(|e| e.to_string())?;
+            }
         }
         fs::write(dir.join("ruff.toml"), "").map_err(|e| e.to_string())?;
         fs::write(dir.join("bad.py"), "import os\n").map_err(|e| e.to_string())?;

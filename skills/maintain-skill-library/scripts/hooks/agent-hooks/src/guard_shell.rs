@@ -94,11 +94,6 @@ const PATH_KEYS: &[&str] = &[
 const WRANGLER_BOOL: &[&str] = &[
     "--remote", "--local", "--dry-run", "--minify", "--json", "--yes", "-y", "--preview", "--latest",
 ];
-const GIT_ENV_STRIP: &[&str] = &[
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-];
-
 const TOKEN_EDGE: &str = " \t\r\n'\"`()=,;<>|&";
 const TOKEN_META: &str = "{}*?[]$\\%!^~";
 const RG_VALUE_FLAGS: &str = "ABCEefgjmMrtTd";
@@ -1346,7 +1341,12 @@ fn search_options(name: &str, args: &[String], whole_cmd: &str) -> (bool, bool, 
     (name == "rg" && !unrestricted, follow, globs)
 }
 
-fn path_read_verdict(name: &str, args: &[String], cwd: Option<&str>, whole_cmd: &str) -> &'static str {
+// Only reuse successful walks within one parsed command. Never persist a verdict.
+type SafeScopes = HashSet<(String, String, bool, bool, Vec<String>)>;
+
+fn path_read_verdict(
+    name: &str, args: &[String], cwd: Option<&str>, whole_cmd: &str, safe: &mut SafeScopes,
+) -> &'static str {
     const READERS: &[&str] = &[
         "cat", "head", "tail", "less", "more", "sed", "awk", "gawk", "jq", "yq",
         "grep", "egrep", "fgrep", "rg", "ag", "ack", "base64", "xxd", "strings",
@@ -1396,18 +1396,17 @@ fn path_read_verdict(name: &str, args: &[String], cwd: Option<&str>, whole_cmd: 
                 .unwrap_or_default()
         });
         for token in &scopes {
-            let expanded = expand_path(token, cwd);
-            if expanded.is_none()
-                || unsafe_search_scope(
-                    expanded.as_deref().unwrap_or(""),
-                    &cwd_eff,
-                    respect_ignore,
-                    follow,
-                    &globs,
-                )
-            {
+            let Some(path) = expand_path(token, cwd) else {
+                return SCOPE_REASON;
+            };
+            let key = (path, cwd_eff.clone(), respect_ignore, follow, globs.clone());
+            if safe.contains(&key) {
+                continue;
+            }
+            if unsafe_search_scope(&key.0, &cwd_eff, respect_ignore, follow, &globs) {
                 return SCOPE_REASON;
             }
+            safe.insert(key);
         }
     }
     ""
@@ -1420,6 +1419,7 @@ fn secret_verdict(
     redirs: &[(String, String)],
     in_subst: bool,
     pipe_has_runner: bool,
+    safe: &mut SafeScopes,
     cwd: Option<&str>,
     whole_cmd: &str,
 ) -> &'static str {
@@ -1432,7 +1432,7 @@ fn secret_verdict(
             return R_SECRET;
         }
     }
-    let reason = path_read_verdict(name, args, cwd, whole_cmd);
+    let reason = path_read_verdict(name, args, cwd, whole_cmd, safe);
     if !reason.is_empty() {
         return reason;
     }
@@ -2044,6 +2044,16 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
     }
     let segs = segments(lex(&cleaned));
     let norm: Vec<(Vec<String>, bool)> = segs.iter().map(|s| normalize(&s.argv)).collect();
+    let mut safe = SafeScopes::new();
+    // Count once per pipeline, excluding the current segment when consulting it.
+    let is_runner = |(argv, xargs): &(Vec<String>, bool)| {
+        *xargs || argv.first().is_some_and(|a| RUNNERS.contains(&cmd_name(a).as_str()))
+    };
+    let runner_flags: Vec<_> = norm.iter().map(is_runner).collect();
+    let mut runners = vec![0usize; segs.last().map_or(0, |s| s.pipe + 1)];
+    for (seg, &flag) in segs.iter().zip(&runner_flags) {
+        runners[seg.pipe] += usize::from(flag);
+    }
     let mut cur_cwd: Option<String> = cwd.map(|s| s.to_string());
 
     for (idx, seg) in segs.iter().enumerate() {
@@ -2066,12 +2076,7 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
             continue;
         }
         v.names.insert(name.clone());
-        let runner = segs.iter().enumerate().any(|(j, s)| {
-            s.pipe == seg.pipe
-                && j != idx
-                && (norm[j].1
-                    || (!norm[j].0.is_empty() && RUNNERS.contains(&cmd_name(&norm[j].0[0]).as_str())))
-        });
+        let runner = runners[seg.pipe] > usize::from(runner_flags[idx]);
         let sec_reason = secret_verdict(
             argv0,
             &name,
@@ -2079,6 +2084,7 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
             &seg.redirs,
             in_subst,
             runner,
+            &mut safe,
             cur_cwd.as_deref(),
             whole_cmd,
         );

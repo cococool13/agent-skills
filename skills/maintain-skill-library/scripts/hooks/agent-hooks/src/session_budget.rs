@@ -72,22 +72,29 @@ fn atomic_write(path: &PathBuf, content: &[u8]) -> io::Result<()> {
 }
 
 fn handle(data: &Value) -> Option<Value> {
+    let event = data.get("hook_event_name")?.as_str()?;
+    if !matches!(event, "PreCompact" | "PostToolUse") {
+        return None;
+    }
     let sid = data
         .get("session_id")
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let path = state_path(sid);
+    // Lock a stable sibling: atomic rename replaces the state inode.
+    let lock = OpenOptions::new().create(true).truncate(false).write(true)
+        .mode(0o600).open(path.with_extension("lock")).ok()?;
+    lock.lock().ok()?;
     let mut state: State = fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
 
-    let event = data.get("hook_event_name").and_then(|v| v.as_str()).unwrap_or("");
     let mut message: Option<String> = None;
 
     if event == "PreCompact" {
         state.compactions += 1;
-    } else if event == "PostToolUse" {
+    } else {
         state.calls += 1;
         if state.calls > CALL_LIMIT && !state.warned_calls {
             state.warned_calls = true;
@@ -138,8 +145,11 @@ fn selftest() -> i32 {
         .unwrap_or("")
         .contains("2 compactions"));
 
-    let _ = fs::remove_file(state_path(&sid));
-    let _ = fs::remove_file(state_path(&sid2));
+    for id in [&sid, &sid2] {
+        let path = state_path(id);
+        let _ = fs::remove_file(path.with_extension("lock"));
+        let _ = fs::remove_file(path);
+    }
     println!("session-budget selftest: ok");
     0
 }

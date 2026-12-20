@@ -201,8 +201,8 @@ pub fn realpath_like_python(path: &Path) -> PathBuf {
     current
 }
 
-pub fn protected_locations() -> (Vec<String>, Vec<String>) {
-    // Re-evaluated if HOME changes (rare in production, possible in tests; fast enough with LazyLock per process since HOME is constant per process).
+fn protected_locations() -> &'static (Vec<String>, Vec<String>) {
+    // One event per process, with a fixed HOME.
     static CACHE: LazyLock<(Vec<String>, Vec<String>)> = LazyLock::new(|| {
         fn forms(paths: &[&str]) -> Vec<String> {
             let mut set = HashSet::new();
@@ -217,12 +217,12 @@ pub fn protected_locations() -> (Vec<String>, Vec<String>) {
         }
         (forms(PROTECTED_FILES), forms(PROTECTED_DIRS))
     });
-    CACHE.clone()
+    &CACHE
 }
 
 pub fn matches_protected(value_lower: &str) -> bool {
     let (files, dirs) = protected_locations();
-    for target in &files {
+    for target in files {
         if value_lower == target
             || (value_lower.starts_with(target.as_str())
                 && value_lower.as_bytes().get(target.len()) == Some(&b'.'))
@@ -233,7 +233,7 @@ pub fn matches_protected(value_lower: &str) -> bool {
             return true;
         }
     }
-    for target in &dirs {
+    for target in dirs {
         if value_lower == target
             || (value_lower.starts_with(target.as_str())
                 && value_lower.as_bytes().get(target.len()) == Some(&b'/'))
@@ -266,15 +266,13 @@ pub fn secret_name(path: &str) -> bool {
     if ALLOW_NAMES.contains(&lower) || ALLOW_SUFFIXES.iter().any(|s| lower.ends_with(s)) {
         return false;
     }
-    if PUBLIC_NAME.is_match(lower) && !lower.contains("priv") {
-        return false;
-    }
-    DENY_NAMES.contains(&lower)
+    let denied = DENY_NAMES.contains(&lower)
         || DENY_SUFFIXES.iter().any(|s| lower.ends_with(s))
         || lower.ends_with(".env")
         || lower.contains(".env.")
         || lower == "id_rsa"
-        || lower == "id_ed25519"
+        || lower == "id_ed25519";
+    denied && (lower.contains("priv") || !PUBLIC_NAME.is_match(lower))
 }
 
 fn brace_expand(glob: &str) -> Vec<String> {
@@ -362,7 +360,7 @@ fn has_ignore_override(dir: &Path) -> bool {
     IGNORE_OVERRIDES.iter().any(|m| lexists(&dir.join(m)))
 }
 
-fn find_git_root(scope: &Path) -> Option<PathBuf> {
+pub fn find_git_root(scope: &Path) -> Option<PathBuf> {
     let mut cur = scope;
     loop {
         if lexists(&cur.join(".git")) {
@@ -433,10 +431,7 @@ fn walk_unsafe(scope: &Path, follow_links: bool, include: Option<&[String]>) -> 
 /// Uses ripgrep's own `ignore::gitignore::Gitignore` engine (case-sensitive).
 /// Returns `Some(unsafe)` if gitignore rules could be reliably evaluated, or `None`
 /// to fall back to `walk_unsafe`.
-fn git_scope_unsafe(scope: &Path, depth: usize) -> Option<bool> {
-    if depth > 3 {
-        return Some(true);
-    }
+fn git_scope_unsafe(scope: &Path) -> Option<bool> {
     let toplevel = find_git_root(scope)?;
 
     // Check ancestors above scope for .ignore / .rgignore (which override .gitignore in ripgrep).
@@ -508,7 +503,6 @@ fn git_scope_unsafe(scope: &Path, depth: usize) -> Option<bool> {
         toplevel: &Path,
         stack: &mut Vec<Gitignore>,
         count: &mut usize,
-        depth: usize,
     ) -> Option<bool> {
         if has_ignore_override(dir) {
             return None;
@@ -568,7 +562,7 @@ fn git_scope_unsafe(scope: &Path, depth: usize) -> Option<bool> {
                     }
                 }
             }
-            let res = dfs(&sub, toplevel, stack, count, depth);
+            let res = dfs(&sub, toplevel, stack, count);
             if pushed {
                 stack.pop();
             }
@@ -581,7 +575,7 @@ fn git_scope_unsafe(scope: &Path, depth: usize) -> Option<bool> {
         Some(false)
     }
 
-    dfs(scope, &toplevel, &mut ignore_stack, &mut count, depth)
+    dfs(scope, &toplevel, &mut ignore_stack, &mut count)
 }
 
 fn is_ignored(stack: &[Gitignore], path: &Path, is_dir: bool) -> bool {
@@ -630,7 +624,7 @@ pub fn unsafe_search_scope(
         return walk_unsafe(&scope, false, Some(&include));
     }
     if respect_ignore && !follow_links {
-        if let Some(verdict) = git_scope_unsafe(&scope, 0) {
+        if let Some(verdict) = git_scope_unsafe(&scope) {
             return verdict;
         }
     }

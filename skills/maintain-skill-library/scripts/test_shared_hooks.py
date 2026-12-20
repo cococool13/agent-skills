@@ -416,6 +416,35 @@ class SharedHookTests(unittest.TestCase):
         for output in outputs[len(deny_cmds):]:
             self.assertEqual(self.decision(output), 'allow')
 
+    def test_search_reuse_is_scoped_to_options_directory_and_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'safe').mkdir()
+            (root / 'other').mkdir()
+            (root / 'other/credentials.json').touch()
+            (root / 'safe/link').symlink_to(root / 'other')
+            for command in [
+                "rg -g '*.ts' TODO other; rg TODO other",
+                "rg TODO safe; rg -L TODO safe",
+                "rg TODO safe; rg TODO other",
+            ]:
+                self.assertEqual(self.decision(self.shell(command, cwd=directory)), 'deny', command)
+            command = 'rg TODO safe; rg FIXME safe'
+            self.assertEqual(self.decision(self.shell(command, cwd=directory)), 'allow')
+            (root / 'safe/credentials.json').touch()
+            self.assertEqual(self.decision(self.shell(command, cwd=directory)), 'deny')
+
+    @unittest.skipUnless((HOOKS / 'agent-hooks').is_file(), 'native session counter')
+    def test_concurrent_budget_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def increment(_):
+                subprocess.run([str(HOOKS / 'session-budget.py')],
+                               input=b'{"session_id":"parallel","hook_event_name":"PostToolUse"}',
+                               env=dict(os.environ, TMPDIR=directory), check=True, timeout=10)
+            list(POOL.map(increment, range(64)))
+            state = Path(directory) / 'claude-session-budget/parallel.json'
+            self.assertEqual(json.loads(state.read_text())['calls'], 64)
+
     def test_search_preserves_case_when_inspecting_filesystem_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory) / 'MixedCaseProject'
