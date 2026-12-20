@@ -260,7 +260,46 @@ class SkillSyncTests(unittest.TestCase):
             self.assertEqual(sync.host_copies(), [])
             self.assertEqual(sync.wanted(), {'create-hook': sync.CANON / 'create-hook'})
 
-    def test_ponytail_skip_stays_canonical_and_leaves_client_views(self):
+    def test_relative_source_below_symlinked_canonical_root(self):
+        sync = load('sync_relative', 'sync-claude-skills.py')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            canon = root / 'src/mecca/skills'
+            source = root / 'src/agent-skills/skills/ship'
+            for path in (canon, source, root / '.agents'):
+                path.mkdir(parents=True)
+            sync.CANON = root / '.agents/skills'
+            sync.CANON.symlink_to(canon)
+            sync.PONYTAIL = root / 'plugins'
+            sync.HOST_BUILTINS = root / 'builtins'
+            (canon / 'ship').symlink_to('../../agent-skills/skills/ship')
+            (source / 'SKILL.md').write_text('ship')
+            sync.sync_view(root / 'flat', sync.wanted())
+            self.assertTrue((root / 'flat/ship/SKILL.md').samefile(source / 'SKILL.md'))
+
+    def test_root_alias_is_immutable_and_flat_clients_get_nested_skills(self):
+        sync = load('sync_views', 'sync-claude-skills.py')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sync.CANON = root / 'canon'
+            sync.HOST_BUILTINS = root / 'builtins'
+            sync.PONYTAIL = root / 'plugins'
+            alias = root / 'claude'
+            alias.symlink_to(sync.CANON)
+            for folder, name in [('synced/account/docs', 'docs'), ('design/subskills/type', 'taste-type'),
+                                 ('synced/.staging/tmp', 'hidden'), ('asc-release', 'asc-release')]:
+                path = sync.CANON / folder
+                path.mkdir(parents=True)
+                (path / 'SKILL.md').write_text(f'---\nname: {name}\n---\n')
+            (sync.CANON / 'local').symlink_to(root / 'missing')
+            self.assertEqual(sync.sync_view(alias, {}), 'shared root')
+            self.assertTrue((sync.CANON / 'local').is_symlink())
+            flat = root / 'flat'
+            sync.sync_view(flat, sync.wanted())
+            self.assertEqual({p.name for p in flat.iterdir()}, {'docs', 'taste-type', 'asc-release'})
+            self.assertTrue((flat / 'taste-type/SKILL.md').is_file())
+
+    def test_all_shared_skills_reach_flat_views(self):
         sync = load('sync_ponytail_skip', 'sync-claude-skills.py')
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -277,14 +316,14 @@ class SkillSyncTests(unittest.TestCase):
             for view in sync.VIEWS.values():
                 view.mkdir()
                 (view / 'ponytail-audit').symlink_to(skipped)
-            self.assertNotIn('ponytail-audit', sync.wanted())
+            self.assertIn('ponytail-audit', sync.wanted())
             self.assertEqual(sync.wanted()['ponytail'], kept)
             with patch.object(sync, 'sync_node_link', return_value='node unchanged'):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(sync.main(), 0)
             self.assertTrue((skipped / 'SKILL.md').is_file())
             for view in sync.VIEWS.values():
-                self.assertFalse((view / 'ponytail-audit').exists())
+                self.assertEqual((view / 'ponytail-audit').resolve(), skipped.resolve())
                 self.assertEqual((view / 'ponytail').resolve(), kept.resolve())
 
 
