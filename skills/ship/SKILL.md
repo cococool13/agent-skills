@@ -22,6 +22,7 @@ python3 "$ship_helper" --all --plan-only
 ```
 
 Read the project’s AGENTS.md, release guide and profiles. Stop on a freeze.
+Check the freeze with `--plan-only`. Never probe with `mecca freeze --help`, which sets a freeze.
 Use `--all` for file lists and refs, `--status` for receipts. Resolve an unfinished
 release first. For a landed run, `--resume` rechecks prior operations and starts
 only untouched steps. Preserve the original SHA, profile and artifacts.
@@ -72,8 +73,13 @@ profile. Complete it before reporting success.
   App Review, credential changes, spending, destructive Git and deleting
   20+ files require separate approval.
 - Exercise changed flows in the actual app or browser. For Mecca or agent-skills
-  run `mecca skill lint`, `mecca skill doctor` and `mecca sync-clients --status`.
+  run `mecca skill lint && mecca skill doctor && mecca sync-clients --status`
+  in sequence because both skill checks rebuild the same index.
   Sync changed clients and refresh inventory with `mecca sync-docs` when needed.
+  For shared hook changes, run `sync-hooks.sh` and `python3 bench-hooks.py --check`
+  from `skills/maintain-skill-library/scripts` in agent-skills. Verify a harmless
+  command in a fresh session using the client's normal permissions. Report
+  unavailable clients separately from synthetic contract tests.
 
 Recheck late edits separately. Report the remote SHA, changes and leftovers,
 checks, CI receipt, each target’s ID and live proof, plus any blockers or
