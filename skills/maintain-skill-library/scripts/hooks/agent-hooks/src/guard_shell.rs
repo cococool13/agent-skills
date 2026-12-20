@@ -21,12 +21,13 @@ const O_NOFOLLOW: i32 = 0x0100;
 #[cfg(not(target_os = "macos"))]
 const O_NOFOLLOW: i32 = 0x20000;
 
-const R_SECRET: &str = "Do not read secret/credential files. Check key names in code or docs instead.";
+const R_SECRET: &str = "Protected file. Use mecca permissions for client defaults or check key names in docs without exposing values.";
 const R_ENV: &str = "Do not print environment values, Keychain items, tokens, or use live Stripe.";
 const R_HOOKS: &str = "Disabling or changing git hooks (LEFTHOOK/LEFTHOOK_EXCLUDE, lefthook uninstall, core.hooksPath) is blocked. Fix the failure instead.";
 const R_RM: &str = "Recursive delete is allowed only inside the working directory, ~/src/<repo> (or ~/Projects/<repo>) build dirs, or temp dirs.";
-const R_RM_ASK: &str = "Recursive delete with an unresolved target. Wait for Cohen's approval.";
-const R_ASK: &str = "Deploy, release, publish, submit, merge, remote write, or destructive git. State the exact target and wait for Cohen's approval.";
+const R_RM_ASK: &str = "Resolve the delete target first. Ask only if the risk is new.";
+const R_ASK: &str = "Check scope. If Cohen explicitly requested this action and target, use ~/.agents/hooks/approve-once.py --cwd DIR --command CMD for that exact command, then run it once. Otherwise ask only for the new risk.";
+const R_REMOTE: &str = "Remote action. If Cohen requested this target, use ~/.agents/hooks/approve-once.py --cwd DIR --command CMD and run once. Ask only for new risks.";
 const R_TRUNCATED: &str = "Tool input was truncated, so the guard cannot see the whole call.";
 
 const TEMP_ROOTS: &[&str] = &["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"];
@@ -268,7 +269,7 @@ fn matches_ask_pattern(shell: &str) -> bool {
             return true;
         }
     }
-    check_re!("cargo", r"(?i)\bcargo\s+publish\b");
+    check_re!("cargo", r"(?i)\bcargo\s+publish\b(?![ \t]+(?:--dry-run|--help|-h)(?=[ \t;&|]|$))");
     check_re!("twine", r"(?i)\btwine\s+upload\b");
     check_re!("asc.py", r"(?i)\basc\.py\b.*(--yes|review-send|submit)");
     if lower.contains("asc") && lower.contains("--submit") {
@@ -353,7 +354,7 @@ impl Verdict {
         }
     }
     fn add(&mut self, d: Decision, reason: &'static str) {
-        if d > self.decision {
+        if d > self.decision || (d == Decision::Ask && self.reason == R_REMOTE) {
             self.decision = d;
             self.reason = reason;
         }
@@ -1541,6 +1542,9 @@ fn wrangler_risky(args: &[String]) -> bool {
     if args.iter().any(|a| a == "--dry-run") && matches!(p0, "deploy" | "publish" | "versions") {
         return false;
     }
+    if matches!((p0, p1, p2), ("kv", "key" | "namespace", "list") | ("r2", "bucket", "list") | ("d1", "migrations", "list")) {
+        return false;
+    }
     if matches!(p0, "deploy" | "publish" | "rollback" | "delete") || p0.starts_with("secret:") {
         return true;
     }
@@ -1831,7 +1835,7 @@ fn deploy_named(text: &str) -> bool {
 
 fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
     if PARKED_HOSTS.contains(&name) {
-        return true;
+        return !(args.len() == 1 && matches!(args[0].as_str(), "status" | "whoami" | "--help" | "--version"));
     }
     if args.iter().any(|a| PARKED_HOSTS.contains(&a.as_str()))
         && !TEXT_ONLY.contains(&name)
@@ -1851,6 +1855,9 @@ fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
         return curl_writes(args) && !curl_local(args);
     }
     if name == "wrangler" {
+        if matches!(args.last().map(String::as_str), Some("--help" | "-h")) && !args.iter().any(|a| a == "--") {
+            return false;
+        }
         return wrangler_risky(args);
     }
     if name == "gh" {
@@ -1862,6 +1869,9 @@ fn ask_command(name: &str, argv0: &str, args: &[String]) -> bool {
             .filter(|a| !a.starts_with('-'))
             .map(|s| s.as_str())
             .collect();
+        if name == "npm" && args == ["publish", "--dry-run"] {
+            return false;
+        }
         if pos.first() == Some(&"publish") {
             return true;
         }
@@ -2098,7 +2108,8 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
         {
             v.add(Decision::Deny, R_HOOKS);
         } else if ask_command(&name, argv0, args) {
-            v.add(Decision::Ask, R_ASK);
+            let remote = matches!(name.as_str(), "wrangler" | "gh" | "curl") || PARKED_HOSTS.contains(&name.as_str());
+            v.add(Decision::Ask, if remote { R_REMOTE } else { R_ASK });
         }
         for nested in nested_cmds(&name, args) {
             v.merge(analyze(&nested, cur_cwd.as_deref(), depth + 1, in_subst, whole_cmd));
@@ -2396,6 +2407,14 @@ pub fn run(_args: &[String]) -> i32 {
         || data.get("hookEventName").and_then(|v| v.as_str()) == Some("PreToolUse")
     {
         if decision == Decision::Allow {
+            return 0;
+        }
+        // Let Claude's Auto classifier review remote calls. Never emit an allow override.
+        if decision == Decision::Ask && reason == R_REMOTE
+            && data.get("permission_mode").and_then(Value::as_str) == Some("auto")
+            && data.get("tool_name").and_then(Value::as_str) == Some("Bash")
+            && !data.contains_key("turn_id")
+        {
             return 0;
         }
         if decision == Decision::Ask && data.contains_key("model") {

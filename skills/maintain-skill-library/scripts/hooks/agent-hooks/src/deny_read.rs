@@ -195,7 +195,7 @@ pub fn run(_args: &[String]) -> i32 {
     let resolved_str = resolved.to_string_lossy();
 
     let mut deny = protected_path(&path, &cwd) || secret_name(&path) || secret_name(&resolved_str);
-    let mut reason = "Do not read secret/credential files. Check key names only, never values.";
+    let mut reason = "Protected file. Use mecca permissions for client defaults or check key names in docs without exposing values.";
 
     if !deny && SEARCH_TOOLS.contains(&tool.as_str()) {
         let mut globs = Vec::new();
