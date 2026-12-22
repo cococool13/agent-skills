@@ -21,11 +21,11 @@ For original personal skills, also verify invocation mode (`disable-model-invoca
 
 ## 3. Change the smallest useful surface
 
-- **Original personal skills**: Edit in `~/src/mecca/skills/` (canonical live store symlinked by all clients; mirror to `~/src/agent-skills/skills/` only when publishing upstream), verify, then run `mecca sync-clients`.
-- **Source-managed installs**: Preserve upstream bodies; keep deliberate local adaptations in `~/.agents/skill-overlays/instruction-edits.json` or `overlays/descriptions/` so updates stay conflict-checked.
+- **Original personal skills**: Edit the real folder. All clients read `~/src/mecca/skills/`; where `<name>` there is a symlink, edit its target (most personal skills live in `~/src/agent-skills/skills/`), otherwise edit it in place. Verify, then run `mecca sync-clients`.
+- **Source-managed installs**: Preserve upstream bodies; keep deliberate local adaptations in `instruction-edits.json` (body text) or `descriptions/` under `~/.agents/skill-overlays/`, both linked to `~/src/agent-skills/overlays/`, so updates stay conflict-checked.
 - **System and plugin packages**: Report defects upstream; keep caches intact.
 - **Project-local skills**: Follow the closest `AGENTS.md` and keep project knowledge local.
-- **Shared guard hooks**: Canonical source is `scripts/hooks/` including the Rust multi-call crate `scripts/hooks/agent-hooks/` (`cargo build --release`, hard-linked as `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `session-budget.py`, `stop-check.py`, `lint-dirty.py` in `~/.agents/hooks/` with mode `500` and `chflags uchg`). Deploy only via `scripts/sync-hooks.sh`, which builds, stages, tests, lifts/restores `chflags uchg`, and re-tests installed copies.
+- **Shared guard hooks**: Canonical source is `scripts/hooks/` including the Rust multi-call crate `scripts/hooks/agent-hooks/` (`cargo build --release`, hard-linked as `guard-shell.py`, `deny-env-read.py`, `session-budget.py`, `stop-check.py`, `lint-dirty.py` in `~/.agents/hooks/` with mode `500` and `chflags uchg`). Deploy only via `scripts/sync-hooks.sh`, which builds, stages, tests, lifts/restores `chflags uchg`, and re-tests installed copies. The guards block only reading or printing secrets; deletes, deploys, merges and git commands always pass (Cohen, 2026-12-21).
 
 Keep retirements reversible and require explicit approval before deleting or archiving files.
 
@@ -34,7 +34,7 @@ Keep retirements reversible and require explicit approval before deleting or arc
 Run from this skill's directory after maintenance or hook changes:
 
 - `python3 scripts/audit-context.py` — read-only discovery summary, 220-char overlay validation, global instruction links, duplicate rule bodies, and broken links (never inspects secrets or histories).
-- `/usr/bin/python3 scripts/hooks/test_guard.py` — cross-client guard contract suite.
+- `scripts/sync-hooks.sh --check` — build the hooks and run their full test suites without installing.
 - `python3 -m unittest discover -s scripts -p 'test_*.py'` — shared hooks, context audit, instruction overrides, and maintenance safety suites.
 
 Inspect the exact diff and smoke-test changed routing with representative positive and negative prompts. Note that disk checks prove file parity; fresh client sessions are needed to prove runtime loading.

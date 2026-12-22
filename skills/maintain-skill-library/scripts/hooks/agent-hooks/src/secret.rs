@@ -1,16 +1,24 @@
+use fancy_regex::Regex as FancyRegex;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use regex::Regex;
 use std::collections::HashSet;
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
-pub const SCOPE_WALK_LIMIT: usize = 50_000;
-pub const SCOPE_GLOB_WALK_LIMIT: usize = 300_000;
+const SCOPE_WALK_LIMIT: usize = 300_000;
+/// Clients stop a hook after 10 seconds and then block the command, so give up well before that.
+static DEADLINE: LazyLock<Instant> = LazyLock::new(|| Instant::now() + Duration::from_secs(3));
+
+fn past_limit(count: usize) -> bool {
+    count > SCOPE_WALK_LIMIT || (count % 256 == 0 && Instant::now() > *DEADLINE)
+}
 pub const SCOPE_REASON: &str =
-    "This search would read a credential-like file in its scope. Search a subdirectory, \
-     or limit it to a file type (rg -g '*.ts'). Do not search credential files.";
+    "This search matches text inside a secret file. Leave those files out (rg -g '!.env*', grep --exclude='.env*') \
+     or search a narrower folder.";
 
 const IGNORE_OVERRIDES: &[&str] = &[".ignore", ".rgignore"];
 
@@ -37,8 +45,6 @@ const DENY_SUFFIXES: &[&str] = &[".pem", ".key", ".p12", ".pfx", ".p8"];
 
 const PROTECTED_FILES: &[&str] = &[
     "~/.claude.json",
-    "~/.claude/settings.json",
-    "~/.codex/config.toml",
     "~/.cursor/mcp.json",
     "~/.grok/config.toml",
     "~/Library/Application Support/Claude/claude_desktop_config.json",
@@ -352,6 +358,132 @@ pub fn glob_hits(relative: &str, globs: &[String]) -> bool {
     false
 }
 
+/// What a search looks for. Too broad is safe, too narrow is not, so matching ignores case
+/// and anything unclear matches every line.
+#[derive(Clone)]
+pub struct SearchPattern(Option<(String, FancyRegex)>);
+
+impl SearchPattern {
+    pub fn everything() -> Self {
+        Self(None)
+    }
+
+    pub fn new(patterns: &[String], fixed: bool, extended: bool) -> Self {
+        let mut parts = Vec::new();
+        for pattern in patterns.iter().flat_map(|p| p.split('\n')) {
+            // A shell variable: its value is unknown here.
+            let unknown = pattern
+                .split('$')
+                .skip(1)
+                .any(|rest| rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '{' | '(')));
+            if unknown {
+                return Self(None);
+            }
+            parts.push(if fixed {
+                regex::escape(pattern)
+            } else if extended {
+                pattern.to_string()
+            } else {
+                basic_to_extended(pattern)
+            });
+        }
+        if parts.is_empty() {
+            return Self(None);
+        }
+        let source = format!("(?im)(?:{})", parts.join(")|(?:"));
+        Self(FancyRegex::new(&source).ok().map(|re| (source, re)))
+    }
+
+    pub fn key(&self) -> String {
+        self.0.as_ref().map(|(source, _)| source.clone()).unwrap_or_default()
+    }
+
+    /// True when the search would print something from this file. Its text is never shown.
+    fn hits(&self, path: &Path) -> bool {
+        const MAX_BYTES: u64 = 4 * 1024 * 1024;
+        if !path.is_file() {
+            return false;
+        }
+        let mut bytes = Vec::new();
+        let read = fs::File::open(path).and_then(|f| f.take(MAX_BYTES).read_to_end(&mut bytes));
+        if read.is_err() || bytes.contains(&0) {
+            return false; // unreadable for the search too, or binary: no text is printed
+        }
+        match &self.0 {
+            None => !bytes.is_empty(),
+            Some((_, re)) => String::from_utf8_lossy(&bytes)
+                .lines()
+                .any(|line| re.is_match(line).unwrap_or(true)),
+        }
+    }
+}
+
+/// grep's basic syntax: `\|` is an operator and a bare `|` is text.
+fn basic_to_extended(pattern: &str) -> String {
+    let mut out = String::new();
+    let mut chars = pattern.chars();
+    let mut in_class = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '[' if !in_class => in_class = true,
+            ']' if in_class => in_class = false,
+            _ => {}
+        }
+        if in_class {
+            out.push(c);
+            continue;
+        }
+        match c {
+            '\\' => match chars.next() {
+                Some(n) if "|+?(){}".contains(n) => out.push(n),
+                Some('<' | '>') => out.push_str(r"\b"),
+                Some(n) => out.extend(['\\', n]),
+                None => out.push_str(r"\\"),
+            },
+            '|' | '+' | '?' | '(' | ')' | '{' | '}' => out.extend(['\\', c]),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether the include and exclude globs leave a file in the search. The last match wins.
+fn selected(relative: &str, globs: &[String]) -> bool {
+    let lower = relative.to_lowercase();
+    let mut verdict = None;
+    for glob in globs.iter().filter(|g| !g.is_empty()) {
+        let Some(exclude) = glob.strip_prefix('!') else {
+            if glob_hits(relative, std::slice::from_ref(glob)) {
+                verdict = Some(true);
+            }
+            continue;
+        };
+        // Trust an exclusion only when it names one path component exactly.
+        let excluded = brace_expand(exclude).iter().any(|candidate| {
+            let name = candidate.trim_start_matches("**/").trim_end_matches("/**").trim_end_matches('/').to_lowercase();
+            SIMPLE_GLOB.is_match(&name) && lower.split('/').any(|part| fnmatch_simple(part, &name))
+        });
+        if excluded {
+            verdict = Some(false);
+        }
+    }
+    verdict.unwrap_or_else(|| globs.iter().all(|g| g.is_empty() || g.starts_with('!')))
+}
+
+/// One search, checked against the secret files it would open.
+struct Search<'a> {
+    scope: &'a Path,
+    globs: &'a [String],
+    pattern: &'a SearchPattern,
+}
+
+impl Search<'_> {
+    fn leaks(&self, file: &Path) -> bool {
+        let relative = file.strip_prefix(self.scope).unwrap_or(file).to_string_lossy();
+        selected(&relative, self.globs) && self.pattern.hits(file)
+    }
+}
+
 fn lexists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
@@ -373,54 +505,38 @@ pub fn find_git_root(scope: &Path) -> Option<PathBuf> {
     }
 }
 
-fn walk_unsafe(scope: &Path, follow_links: bool, include: Option<&[String]>) -> bool {
-    let limit = if include.is_some() {
-        SCOPE_GLOB_WALK_LIMIT
-    } else {
-        SCOPE_WALK_LIMIT
-    };
+/// Walk every file. A folder this cannot list, the search cannot read either.
+fn walk_leaks(search: &Search, start: &Path, follow_links: bool, all_secret: bool) -> bool {
     let mut count = 0usize;
-    let mut stack = vec![scope.to_path_buf()];
-
+    let mut seen = HashSet::new();
+    let mut stack = vec![start.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(rd) => rd,
-            Err(_) => return true, // fail closed on unreadable directory
-        };
-        for entry_res in entries {
-            let entry = match entry_res {
-                Ok(e) => e,
-                Err(_) => return true,
-            };
+        if follow_links && !seen.insert(realpath_like_python(&dir)) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
             count += 1;
-            if count > limit {
-                return true;
+            if past_limit(count) {
+                return false;
             }
             let child = entry.path();
-            let ft = match entry.file_type() {
-                Ok(ft) => ft,
-                Err(_) => return true,
-            };
-            if follow_links && ft.is_symlink() {
-                return true;
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_symlink() && !follow_links {
+                continue;
             }
-            let child_str = child.to_string_lossy();
-            if secret_name(&child_str) || matches_protected(&child_str.to_lowercase()) {
-                match include {
-                    None => return true,
-                    Some(globs) => {
-                        let rel = child
-                            .strip_prefix(scope)
-                            .unwrap_or(&child)
-                            .to_string_lossy();
-                        if glob_hits(&rel, globs) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            if ft.is_dir() && !ft.is_symlink() {
+            let is_dir = if ft.is_symlink() { child.is_dir() } else { ft.is_dir() };
+            if is_dir {
                 stack.push(child);
+                continue;
+            }
+            let target = if ft.is_symlink() { realpath_like_python(&child) } else { child.clone() };
+            let secret = |p: &Path| {
+                let text = p.to_string_lossy();
+                secret_name(&text) || matches_protected(&text.to_lowercase())
+            };
+            if (all_secret || secret(&child) || secret(&target)) && search.leaks(&child) {
+                return true;
             }
         }
     }
@@ -429,9 +545,10 @@ fn walk_unsafe(scope: &Path, follow_links: bool, include: Option<&[String]>) -> 
 
 /// Fast, in-process gitignore-respecting scope validator (zero `git` subprocesses).
 /// Uses ripgrep's own `ignore::gitignore::Gitignore` engine (case-sensitive).
-/// Returns `Some(unsafe)` if gitignore rules could be reliably evaluated, or `None`
-/// to fall back to `walk_unsafe`.
-fn git_scope_unsafe(scope: &Path) -> Option<bool> {
+/// Returns `Some(leaks)` if gitignore rules could be reliably evaluated, or `None`
+/// to fall back to `walk_leaks`.
+fn git_scope_leaks(search: &Search) -> Option<bool> {
+    let scope = search.scope;
     let toplevel = find_git_root(scope)?;
 
     // Check ancestors above scope for .ignore / .rgignore (which override .gitignore in ripgrep).
@@ -499,6 +616,7 @@ fn git_scope_unsafe(scope: &Path) -> Option<bool> {
     // DFS walk of scope respecting case-sensitive gitignore rules.
     let mut count = 0usize;
     fn dfs(
+        search: &Search,
         dir: &Path,
         toplevel: &Path,
         stack: &mut Vec<Gitignore>,
@@ -518,8 +636,8 @@ fn git_scope_unsafe(scope: &Path) -> Option<bool> {
         for entry_res in entries {
             let entry = entry_res.ok()?;
             *count += 1;
-            if *count > SCOPE_WALK_LIMIT {
-                return Some(true);
+            if past_limit(*count) {
+                return Some(false);
             }
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
@@ -537,14 +655,15 @@ fn git_scope_unsafe(scope: &Path) -> Option<bool> {
             }
 
             let child_str = child.to_string_lossy();
-            if secret_name(&child_str) || matches_protected(&child_str.to_lowercase()) {
-                return Some(true);
-            }
             if ft.is_symlink() {
-                continue;
+                continue; // the search does not follow it
             }
             if is_dir {
                 subdirs.push(child);
+            } else if (secret_name(&child_str) || matches_protected(&child_str.to_lowercase()))
+                && search.leaks(&child)
+            {
+                return Some(true);
             }
         }
 
@@ -562,7 +681,7 @@ fn git_scope_unsafe(scope: &Path) -> Option<bool> {
                     }
                 }
             }
-            let res = dfs(&sub, toplevel, stack, count);
+            let res = dfs(search, &sub, toplevel, stack, count);
             if pushed {
                 stack.pop();
             }
@@ -575,7 +694,7 @@ fn git_scope_unsafe(scope: &Path) -> Option<bool> {
         Some(false)
     }
 
-    dfs(scope, &toplevel, &mut ignore_stack, &mut count)
+    dfs(search, scope, &toplevel, &mut ignore_stack, &mut count)
 }
 
 fn is_ignored(stack: &[Gitignore], path: &Path, is_dir: bool) -> bool {
@@ -592,41 +711,44 @@ fn is_ignored(stack: &[Gitignore], path: &Path, is_dir: bool) -> bool {
     false
 }
 
-pub fn unsafe_search_scope(
+/// Would this recursive search print text from a credential file?
+pub fn search_leaks(
     path: &str,
     cwd: &str,
     respect_ignore: bool,
     follow_links: bool,
     globs: &[String],
+    pattern: &SearchPattern,
 ) -> bool {
     let target_arg = if path.is_empty() { "." } else { path };
     let scope = realpath_like_python(&abspath_with_cwd(target_arg, cwd));
-    let scope_key = scope.to_string_lossy().to_lowercase();
-    let scope_prefix = format!("{}/", scope_key.trim_end_matches('/'));
+    if !scope.is_dir() {
+        return false; // single files are checked by name
+    }
+    LazyLock::force(&DEADLINE);
+    let search = Search { scope: &scope, globs, pattern };
 
+    // Known credential files first, so a walk that hits its limit cannot miss them.
+    let prefix = format!("{}/", scope.to_string_lossy().trim_end_matches('/').to_lowercase());
     let (files, dirs) = protected_locations();
-    for target in files.iter().chain(dirs.iter()) {
-        if target == &scope_key || target.starts_with(&scope_prefix) {
+    if files.iter().any(|f| f.starts_with(&prefix) && search.leaks(Path::new(f))) {
+        return true;
+    }
+    let scope_dir = prefix.trim_end_matches('/');
+    for dir in dirs {
+        let inside = scope_dir == dir || scope_dir.starts_with(&format!("{dir}/"));
+        let start = if inside { scope.as_path() } else { Path::new(dir) };
+        if (inside || dir.starts_with(&prefix)) && walk_leaks(&search, start, follow_links, true) {
             return true;
         }
     }
-    if !scope.exists() || scope.is_file() {
-        return false;
-    }
 
-    let include: Vec<String> = globs
-        .iter()
-        .filter(|g| !g.is_empty() && !g.starts_with('!'))
-        .cloned()
-        .collect();
-
-    if !include.is_empty() && !follow_links {
-        return walk_unsafe(&scope, false, Some(&include));
-    }
-    if respect_ignore && !follow_links {
-        if let Some(verdict) = git_scope_unsafe(&scope) {
+    // An include glob makes ripgrep read files git ignores.
+    let includes = globs.iter().any(|g| !g.is_empty() && !g.starts_with('!'));
+    if respect_ignore && !follow_links && !includes {
+        if let Some(verdict) = git_scope_leaks(&search) {
             return verdict;
         }
     }
-    walk_unsafe(&scope, follow_links, None)
+    walk_leaks(&search, &scope, follow_links, false)
 }

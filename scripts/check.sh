@@ -1,7 +1,6 @@
 #!/bin/sh
 # The skills-ci gate: `just check` (which lefthook pre-push runs) runs this, so
-# add checks here and not in a caller. test_guard.py takes about a minute and
-# needs HOME outside temp roots (the guard treats temp paths as safe).
+# add checks here and not in a caller.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 # Git exports GIT_DIR and friends into hooks; test fixtures must not inherit them.
@@ -25,7 +24,7 @@ echo '== Audit tests'
 python3 -m unittest discover -s skills/maintain-skill-library/scripts -p 'test_context_audit.py'
 
 echo '== Guard contract tests'
-/usr/bin/python3 skills/maintain-skill-library/scripts/hooks/test_guard.py
+skills/maintain-skill-library/scripts/sync-hooks.sh --check
 
 echo '== repo-upgrade script self-tests'
 python3 skills/repo-upgrade/scripts/preflight.py --selftest

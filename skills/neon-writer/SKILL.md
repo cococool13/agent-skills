@@ -15,7 +15,7 @@ The host agent owns facts, structure, and code. Gemini 4 Neon owns the words a u
 ## Steps
 1. **Gather the facts.** Record what the screen or page does, who reads it, hard limits (character counts, App Store field limits, legal or price text that must stay word for word), and any existing strings. Don't draft the copy yourself yet.
 2. **Send to Neon using the first available backend:**
-   - **Backend A (MCP tool, when available):** Call `mcp__gemini-aistudio__generate_content` with:
+   - **Backend A (MCP tool, when available):** Call the Gemini MCP server's `generate_content` tool (`mcp__gemini__generate_content` in Claude Code) with:
      - `model`: `"gemini-4-neon"` (always pass it)
      - `systemInstruction`: `{"parts":[{"text": <the whole of brief.md in this folder, verbatim>}]}`
      - `contents`: one user turn with, in this order: context, the facts as a short list, the current strings, then the exact deliverable and output format (for strings, ask for `key: text` lines only).

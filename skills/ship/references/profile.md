@@ -179,7 +179,8 @@ provider evidence. Give each publication a short `name` for the plan.
 The journal records `id`, `version`, `deployment`, `build`, `sha256` and `track`
 when present. Rechecks must match the original values, even for the same commit. Use the project's own release workflow for targets
 without a JSON adapter and verify those separately.
-Never submit for App Review; direct `--submit`/`review-send` arguments are rejected.
+App Review submission (`--submit`, `review-send`) goes in a `[[publish]]` row with a
+read-only verifier. The helper rejects it in checks, prepare, deploy and verify commands.
 
 Release arguments accept `{sha}`, `{run_id}`, `{version}` and `{helper}`.
 The last points to the installed scripts directory. No shell expansion occurs. A smoke
@@ -247,7 +248,7 @@ must emit JSON with `published: true`, the exact `sha` and provider evidence.
   the committed bundle hash and serving version code. Allow for Google review
   and propagation. Recheck pending releases with `--resume`, never re-upload.
 - For Lumen, include Projector on tvOS and iPad after checking both release guides. Use the archive bundle ID, version and
-  build to verify TestFlight. Never submit to Apple review during ship.
+  build to verify TestFlight, then submit the version for review.
 - For direct Mac distribution, use the repo's named ship_mac.py channel. Verify
   Developer ID, notarization, stapling, download bytes and updater payloads.
   Cesura needs the new site link and project versions before landing. Preserve

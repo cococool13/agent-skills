@@ -9,12 +9,14 @@ import time
 import unittest
 from pathlib import Path
 
-HOOKS = Path(os.environ.get('HOOKS_DIR') or (Path(__file__).parent / 'hooks'))
+if not os.environ.get('HOOKS_DIR'):
+    raise unittest.SkipTest('sync-hooks.sh --check builds the hooks and runs these')
+HOOKS = Path(os.environ['HOOKS_DIR'])
 POOL = ThreadPoolExecutor(max_workers=min(16, (os.cpu_count() or 4) * 2))
 atexit.register(POOL.shutdown, wait=False)
 
 
-class SharedHookTests(unittest.TestCase):
+class HookCase(unittest.TestCase):
     def run_hook(self, name, data):
         result = subprocess.run(
             [str(HOOKS / name)], input=json.dumps(data),
@@ -41,6 +43,8 @@ class SharedHookTests(unittest.TestCase):
     def shell(self, command, host='codex', cwd=None):
         return self.run_hook('guard-shell.py', self.shell_payload(command, host, cwd))
 
+
+class SharedHookTests(HookCase):
     def test_literal_output_does_not_block_examples(self):
         commands = ('echo "wrangler deploy"', 'printf "%s" "cat .env"')
         outputs = self.run_hooks_parallel([('guard-shell.py', self.shell_payload(c)) for c in commands])
@@ -49,7 +53,7 @@ class SharedHookTests(unittest.TestCase):
                 self.assertEqual(output, {})
 
     def test_substitutions_and_compound_commands_remain_guarded(self):
-        commands = ('echo "$(cat .env)"', 'echo `cat .env`', 'echo safe; cat .env', 'echo safe && wrangler deploy')
+        commands = ('echo "$(cat .env)"', 'echo `cat .env`', 'echo safe; cat .env')
         outputs = self.run_hooks_parallel([('guard-shell.py', self.shell_payload(c)) for c in commands])
         for command, output in zip(commands, outputs):
             with self.subTest(command=command):
@@ -62,19 +66,13 @@ class SharedHookTests(unittest.TestCase):
         self.assertEqual(outputs[1], {})
         self.assertEqual(outputs[2], {'permission': 'allow'})
 
-    def test_risky_commands_use_each_hosts_contract(self):
-        jobs = [(command, host) for command in ('wrangler deploy', 'git reset --hard') for host in ('codex', 'claude', 'cursor')]
+    def test_only_secrets_are_blocked_in_every_host(self):
+        commands = ('wrangler deploy', 'git reset --hard', 'rm -rf ../other', 'gh pr merge 1', 'cat ~/.claude/settings.json')
+        jobs = [(command, host) for command in commands for host in ('codex', 'claude', 'cursor')]
         outputs = self.run_hooks_parallel([('guard-shell.py', self.shell_payload(c, h)) for c, h in jobs])
-        by_key = dict(zip(jobs, outputs))
-        for command in ('wrangler deploy', 'git reset --hard'):
-            self.assertEqual(self.decision(by_key[(command, 'codex')]), 'deny')
-            claude = by_key[(command, 'claude')]
-            self.assertEqual(self.decision(claude), 'ask')
-            self.assertEqual(set(claude), {'hookSpecificOutput'})
-            cursor = by_key[(command, 'cursor')]
-            self.assertEqual(self.decision(cursor), 'ask')
-            self.assertNotIn('decision', cursor)
-            self.assertNotIn('hookSpecificOutput', cursor)
+        for (command, host), output in zip(jobs, outputs):
+            with self.subTest(command=command, host=host):
+                self.assertEqual(self.decision(output), 'allow')
 
     def test_shell_guards_supported_secret_files(self):
         paths = ('.env', '.ENV.PRODUCTION', '.env.example.production', '.env.examples', 'secret.key', 'secret.pfx', 'auth.json', 'mcp_credentials.json', '.netrc')
@@ -85,8 +83,7 @@ class SharedHookTests(unittest.TestCase):
         self.assertEqual(self.decision(outputs[-1]), 'allow')
 
     def test_shell_guards_active_client_configs_and_protected_directories(self):
-        paths = ('~/.claude/settings.json', '~/.grok/config.toml',
-                 '~/.claude/settings.json.old', '~/.grok/config.toml.bak-example',
+        paths = ('~/.grok/config.toml', '~/.grok/config.toml.bak-example',
                  '~/.config/claude-auth/session', '/home/box/agent-data/session',
                  '~/.zshrc', '~/.zshenv', '~/.config/zsh/env.zsh', '~/.config/secrets/example')
         jobs = [(path, host) for path in paths for host in ('codex', 'claude', 'cursor')]
@@ -158,8 +155,7 @@ class SharedHookTests(unittest.TestCase):
 
     def test_read_protects_client_configs_and_backups_in_each_host(self):
         # Paths are only hook inputs. No protected file is opened.
-        paths = ('~/.claude.json', '~/.claude/settings.json', '~/.codex/config.toml',
-                 '~/.cursor/mcp.json', '~/.grok/config.toml',
+        paths = ('~/.claude.json', '~/.cursor/mcp.json', '~/.grok/config.toml',
                  '~/Library/Application Support/Claude/claude_desktop_config.json',
                  '~/.config/gh/hosts.yml', '~/.config/claude-auth/session',
                  '/home/box/agent-data/session')
@@ -180,12 +176,12 @@ class SharedHookTests(unittest.TestCase):
     def test_read_resolves_relative_paths_and_symlinks_without_opening_targets(self):
         with tempfile.TemporaryDirectory() as directory:
             link = Path(directory) / 'ordinary.txt'
-            link.symlink_to(Path.home() / '.codex/config.toml')
+            link.symlink_to(Path.home() / '.grok/config.toml')
             env_link = Path(directory) / 'public.txt'
             env_link.symlink_to(Path(directory) / '.env')
             specs = [
                 ('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'cwd': directory, 'tool_input': {'file_path': str(link)}}),
-                ('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'cwd': str(Path.home() / '.codex'), 'tool_input': {'file_path': 'config.toml'}}),
+                ('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'cwd': str(Path.home() / '.grok'), 'tool_input': {'file_path': 'config.toml'}}),
                 ('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'tool_input': {'file_path': str(env_link)}}),
             ]
             for output in self.run_hooks_parallel(specs):
@@ -194,7 +190,8 @@ class SharedHookTests(unittest.TestCase):
     def test_read_allows_project_configs_and_auth_directory_neighbors(self):
         paths = ('/tmp/project/config.toml', '/tmp/project/settings.json',
                  '~/.config/claude-auth-not-a-secret/readme.md',
-                 '/home/box/agent-data-example/readme.md', '~/.codex/hooks.json')
+                 '/home/box/agent-data-example/readme.md', '~/.codex/hooks.json',
+                 '~/.claude/settings.json', '~/.codex/config.toml')
         specs = [('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'tool_input': {'file_path': p}}) for p in paths]
         for path, output in zip(paths, self.run_hooks_parallel(specs)):
             with self.subTest(path=path):
@@ -214,25 +211,13 @@ class SharedHookTests(unittest.TestCase):
         # Fake HOME and dangling targets: no real config is read or copied.
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
-            config = home / '.codex/config.toml'
+            config = home / '.grok/config.toml'
             config.parent.mkdir()
             config.symlink_to(home / 'elsewhere.toml')
             request = {'hook_event_name': 'PreToolUse', 'tool_input': {'file_path': str(config) + '.old'}}
             result = subprocess.run([str(HOOKS / 'deny-env-read.py')], input=json.dumps(request),
                 env={**os.environ, 'HOME': directory}, text=True, capture_output=True, check=True)
             self.assertEqual(self.decision(json.loads(result.stdout)), 'deny')
-
-    def test_content_search_refuses_sensitive_parent_but_allows_project_scope(self):
-        jobs = []
-        for tool_key, input_key in (('tool_name', 'tool_input'), ('toolName', 'toolInput')):
-            for scope, expected in ((str(Path.home()), 'deny'), (str(Path.home() / '.codex'), 'deny'),
-                                    ('/', 'deny'), (str(Path.home() / 'Projects/Example/src'), 'allow')):
-                data = {'hook_event_name': 'PreToolUse', 'cwd': str(Path.home()), tool_key: 'grep',
-                        input_key: {'path': scope, 'pattern': 'TODO'}}
-                jobs.append((expected, data))
-        outputs = self.run_hooks_parallel([('deny-env-read.py', j[1]) for j in jobs])
-        for (expected, _), output in zip(jobs, outputs):
-            self.assertEqual(self.decision(output), expected)
 
     def test_malformed_read_payload_is_blocked_without_leaking_input(self):
         payloads = ({'tool_input': []}, {'tool_input': {'file_path': ['README.md']}},
@@ -245,152 +230,6 @@ class SharedHookTests(unittest.TestCase):
         for result in results:
             self.assertEqual(result.returncode, 2)
             self.assertNotIn('README', result.stderr)
-
-    def test_content_search_inspects_names_without_reading_sensitive_files(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / 'src').mkdir()
-            (root / 'src/app.py').write_text('pass\n')
-            data = {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep',
-                    'tool_input': {'path': directory, 'pattern': 'TODO'}}
-            self.assertEqual(self.decision(self.run_hook('deny-env-read.py', data)), 'allow')
-            sensitive = root / 'src/.env'
-            sensitive.touch(mode=0o000)
-            self.assertEqual(self.decision(self.run_hook('deny-env-read.py', data)), 'deny')
-
-    def test_content_search_refuses_symlinks_only_when_the_search_follows_them(self):
-        # 2026-11-10: every node_modules/.bin holds symlinks, so "any symlink denies" blocked
-        # repo-wide search in 22 projects. ripgrep and the Grep tools do not follow links.
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / 'linked').symlink_to(root / 'unavailable', target_is_directory=True)
-            data = {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep',
-                    'tool_input': {'path': directory, 'pattern': 'TODO'}}
-            deny_cmds = ('rg -L TODO', 'rg --follow TODO', 'grep -R TODO .')
-            specs = [
-                ('deny-env-read.py', data),
-                ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                *[('guard-shell.py', self.shell_payload(c, cwd=directory)) for c in deny_cmds],
-            ]
-            outputs = self.run_hooks_parallel(specs)
-            self.assertEqual(self.decision(outputs[0]), 'allow')
-            self.assertEqual(self.decision(outputs[1]), 'allow')
-            for command, output in zip(deny_cmds, outputs[2:]):
-                with self.subTest(command=command):
-                    self.assertEqual(self.decision(output), 'deny')
-
-    def test_content_search_follows_gitignore_like_ripgrep(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            subprocess.run(['git', 'init', '-q', directory], check=True)
-            (root / '.gitignore').write_text('.env\nvendor/\n')
-            (root / 'src').mkdir()
-            (root / 'src/app.py').write_text('pass\n')
-            (root / '.env').touch(mode=0o000)
-            (root / 'vendor').mkdir()
-            (root / 'vendor/.npmrc').touch(mode=0o000)
-            native = {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep',
-                      'tool_input': {'path': directory, 'pattern': 'TODO'}}
-            # Ignored credential files are never opened by the search.
-            deny_cmds1 = ('rg --no-ignore TODO', 'rg -uu TODO', "rg -g '.env*' TODO", "rg -g '*' TODO",
-                          'rg TODO vendor', 'grep -rn TODO .')
-            phase1 = self.run_hooks_parallel([
-                ('deny-env-read.py', native),
-                ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                ('guard-shell.py', self.shell_payload("rg -g '*.py' TODO", cwd=directory)),
-                *[('guard-shell.py', self.shell_payload(c, cwd=directory)) for c in deny_cmds1],
-            ])
-            self.assertEqual(self.decision(phase1[0]), 'allow')
-            self.assertEqual(self.decision(phase1[1]), 'allow')
-            self.assertEqual(self.decision(phase1[2]), 'allow')
-            for command, output in zip(deny_cmds1, phase1[3:]):
-                with self.subTest(command=command):
-                    self.assertEqual(self.decision(output), 'deny')
-
-            # Red-team pass, 2026-11-10: an include glob overrides gitignore whatever its spelling.
-            (root / 'prod.env').touch(mode=0o000)
-            (root / '.gitignore').write_text('.env\nvendor/\nprod.env\n')
-            deny_cmds2 = ("rg -g 'prod*' TODO", "rg -ig'*' TODO", "rg -ig 'prod*' TODO", "rg -g 'vendor' TODO",
-                          "rg --hidden -g '\\.env' TODO", 'rg -e -- -uu .', 'RIPGREP_CONFIG_PATH=./rc rg TODO',
-                          "grep -r --include='prod*' TODO .")
-            globs1 = ('.env*', '*', 'prod*', 'vendor')
-            globs2 = ('.en[^x]', 'prod.en[^x]', 'prod.env ', '{a,b}' * 18)
-            started = time.monotonic()
-            phase2 = self.run_hooks_parallel([
-                *[('guard-shell.py', self.shell_payload(c, cwd=directory)) for c in deny_cmds2],
-                *[('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep', 'tool_input': {'path': directory, 'pattern': 'TODO', 'glob': g}}) for g in globs1],
-                *[('guard-shell.py', self.shell_payload(f"rg -g '{g}' TODO", cwd=directory)) for g in globs2],
-                *[('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep', 'tool_input': {'path': directory, 'pattern': 'TODO', 'glob': g}}) for g in globs2],
-                ('guard-shell.py', self.shell_payload("grep -r --include='.en[^x]' TODO .", cwd=directory)),
-            ])
-            elapsed_globs = time.monotonic() - started
-            idx = 0
-            for command, output in zip(deny_cmds2, phase2[idx:idx + len(deny_cmds2)]):
-                with self.subTest(command=command):
-                    self.assertEqual(self.decision(output), 'deny')
-            idx += len(deny_cmds2)
-            for glob, output in zip(globs1, phase2[idx:idx + len(globs1)]):
-                with self.subTest(glob=glob):
-                    self.assertEqual(self.decision(output), 'deny')
-            idx += len(globs1)
-            for glob, sh_out, nat_out in zip(globs2, phase2[idx:idx + len(globs2)], phase2[idx + len(globs2):idx + 2 * len(globs2)]):
-                with self.subTest(glob=glob):
-                    self.assertEqual(self.decision(sh_out), 'deny')
-                    self.assertEqual(self.decision(nat_out), 'deny')
-                    self.assertLess(elapsed_globs, 5)
-            self.assertEqual(self.decision(phase2[-1]), 'deny')
-
-            # ripgrep matches ignore patterns case-sensitively even where git does not.
-            (root / '.gitignore').write_text('.env\nvendor/\nprod.env\nSecrets.ENV\n')
-            (root / 'secrets.env').touch(mode=0o000)
-            p3 = self.run_hooks_parallel([
-                ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                ('deny-env-read.py', native),
-            ])
-            self.assertEqual(self.decision(p3[0]), 'deny')
-            self.assertEqual(self.decision(p3[1]), 'deny')
-            (root / 'secrets.env').unlink()
-
-            # ripgrep's own ignore files outrank .gitignore, and a second .git ends the parent's rules.
-            for marker in ('.ignore', '.rgignore', 'src/.ignore'):
-                with self.subTest(marker=marker):
-                    (root / marker).write_text('!prod.env\n')
-                    pm = self.run_hooks_parallel([
-                        ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                        ('deny-env-read.py', native),
-                    ])
-                    self.assertEqual(self.decision(pm[0]), 'deny')
-                    self.assertEqual(self.decision(pm[1]), 'deny')
-                    (root / marker).unlink()
-
-            (root / 'apps/web/.git').mkdir(parents=True)
-            (root / 'apps/web/.env').touch(mode=0o000)
-            p4 = self.run_hooks_parallel([
-                ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                ('deny-env-read.py', native),
-            ])
-            self.assertEqual(self.decision(p4[0]), 'deny')
-            self.assertEqual(self.decision(p4[1]), 'deny')
-            (root / 'apps/web/.env').unlink()
-            (root / 'apps/web/.git').rmdir()
-
-            p5 = self.run_hooks_parallel([
-                ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                ('deny-env-read.py', {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep', 'tool_input': {'path': directory, 'pattern': 'TODO', 'glob': '*'}}),
-            ])
-            self.assertEqual(self.decision(p5[0]), 'allow')
-            self.assertEqual(self.decision(p5[1]), 'deny')
-
-            # A credential file that git does not ignore is in scope, so the search is refused.
-            (root / 'src/credentials.json').touch(mode=0o000)
-            p6 = self.run_hooks_parallel([
-                ('deny-env-read.py', native),
-                ('guard-shell.py', self.shell_payload('rg TODO', cwd=directory)),
-                ('guard-shell.py', self.shell_payload("rg -g '*.py' TODO", cwd=directory)),
-            ])
-            self.assertEqual(self.decision(p6[0]), 'deny')
-            self.assertEqual(self.decision(p6[1]), 'deny')
-            self.assertEqual(self.decision(p6[2]), 'allow')
 
     def test_public_and_example_names_are_not_secrets(self):
         cases = (('appstoreconnect.env.example', 'allow'), ('test-pubkey.pem', 'allow'),
@@ -406,8 +245,7 @@ class SharedHookTests(unittest.TestCase):
 
     def test_shell_readers_use_shared_sensitive_name_and_search_scope_checks(self):
         deny_cmds = ('cat private.pem.bak', 'cat < private.pem.bak', 'head private.key.old', 'cat service-account.json',
-                     'cat "~/Library/Application Support/Claude/claude_desktop_config.json"',
-                     'rg --hidden TODO ~/.codex', 'grep -R TODO ~/.claude')
+                     'cat "~/Library/Application Support/Claude/claude_desktop_config.json"')
         allow_cmds = ('rg --files', 'cat README.md', 'head -n 5 src/app.py')
         outputs = self.run_hooks_parallel([('guard-shell.py', self.shell_payload(c)) for c in (*deny_cmds, *allow_cmds)])
         for command, output in zip(deny_cmds, outputs[:len(deny_cmds)]):
@@ -415,24 +253,6 @@ class SharedHookTests(unittest.TestCase):
                 self.assertEqual(self.decision(output), 'deny')
         for output in outputs[len(deny_cmds):]:
             self.assertEqual(self.decision(output), 'allow')
-
-    def test_search_reuse_is_scoped_to_options_directory_and_event(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / 'safe').mkdir()
-            (root / 'other').mkdir()
-            (root / 'other/credentials.json').touch()
-            (root / 'safe/link').symlink_to(root / 'other')
-            for command in [
-                "rg -g '*.ts' TODO other; rg TODO other",
-                "rg TODO safe; rg -L TODO safe",
-                "rg TODO safe; rg TODO other",
-            ]:
-                self.assertEqual(self.decision(self.shell(command, cwd=directory)), 'deny', command)
-            command = 'rg TODO safe; rg FIXME safe'
-            self.assertEqual(self.decision(self.shell(command, cwd=directory)), 'allow')
-            (root / 'safe/credentials.json').touch()
-            self.assertEqual(self.decision(self.shell(command, cwd=directory)), 'deny')
 
     @unittest.skipUnless((HOOKS / 'agent-hooks').is_file(), 'native session counter')
     def test_concurrent_budget_updates(self):
@@ -445,19 +265,78 @@ class SharedHookTests(unittest.TestCase):
             state = Path(directory) / 'claude-session-budget/parallel.json'
             self.assertEqual(json.loads(state.read_text())['calls'], 64)
 
-    def test_search_preserves_case_when_inspecting_filesystem_paths(self):
-        with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory) / 'MixedCaseProject'
-            project.mkdir()
-            (project / '.env').touch(mode=0o000)
-            data = {'hook_event_name': 'PreToolUse', 'tool_name': 'Grep',
-                    'tool_input': {'path': str(project), 'pattern': 'TODO'}}
-            outputs = self.run_hooks_parallel([
-                ('deny-env-read.py', data),
-                ('guard-shell.py', self.shell_payload('rg TODO ' + str(project))),
-            ])
-            self.assertEqual(self.decision(outputs[0]), 'deny')
-            self.assertEqual(self.decision(outputs[1]), 'deny')
+
+class SearchTests(HookCase):
+    """A search is refused only when it would print a line from a secret file."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        for name, text in {'src/app.ts': 'const TODO = API_KEY\n', '.env': 'API_KEY=abc123\nMODE=dev\n',
+                           'certs/server.key': 'PRIVATE deadbeef\n', '.home/.zshrc': 'export TOKEN=zzz\n'}.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    def expect(self, decision, commands):
+        outputs = self.run_hooks_parallel(
+            [('guard-shell.py', self.shell_payload(c, cwd=str(self.root))) for c in commands])
+        for command, output in zip(commands, outputs):
+            with self.subTest(command=command):
+                self.assertEqual(self.decision(output), decision)
+
+    def test_ordinary_searches_run_next_to_secret_files(self):
+        self.expect('allow', ['grep -rn TODO .', 'rg --hidden --no-ignore TODO', "grep -rnE 'TODO|FIXME' .",
+                              "grep -rn 'TODO\\|FIXME' .", 'grep -rnF "API_KEY)" .', 'grep -rn "const.*API_KEY" .',
+                              'rg API_KEY src', "grep -rn --include='*.ts' API_KEY .", "rg -g '*.ts' API_KEY",
+                              'grep -rl API_KEY .', 'grep -rn TODO missing-folder'])
+
+    def test_searches_that_would_print_a_secret_are_refused(self):
+        self.expect('deny', ['grep -rn API_KEY .', 'grep -rni api_key .', 'grep -r API . --include=".env*"',
+                             "grep -rn 'TODO\\|API_KEY' .", "grep -rnE '(API|x)_KEY' .", 'grep -rn -e zzz -e abc123 .',
+                             'grep -rnv TODO .', 'grep -rn "$PATTERN" .', 'grep -rnf words.txt .', 'grep -rn deadbeef .',
+                             'rg --hidden --no-ignore API_KEY', "rg -g '.env' API_KEY", 'grep -rnF "API_KEY=" .',
+                             "rg -uu '(?<=API_)KEY'", 'cd certs && grep -rn PRIVATE', 'rg TODO src; rg -uu API_KEY'])
+
+    def test_excluding_the_secret_files_lets_the_search_run(self):
+        self.expect('allow', ["rg -uu -g '!.env*' API_KEY", "grep -rn --exclude='.env*' API_KEY .",
+                              'grep -rn --exclude-dir=certs PRIVATE .', "grep -rn --exclude='*.{key,pem}' PRIVATE ."])
+        self.expect('deny', ["rg -uu -g '!other/.env' API_KEY", "rg -uu -g '!.env' -g '.env' API_KEY",
+                             "grep -rn --exclude='.env*' PRIVATE ."])
+
+    def test_gitignored_secrets_do_not_stop_ripgrep(self):
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        (self.root / '.gitignore').write_text('.env\n')
+        self.expect('allow', ['rg API_KEY'])
+        self.expect('deny', ['rg -uu API_KEY', 'grep -rn API_KEY .'])
+        (self.root / '.ignore').write_text('!.env\n')
+        self.expect('deny', ['rg API_KEY'])
+
+    def test_links_count_only_when_the_search_follows_them(self):
+        (self.root / 'src/linked').symlink_to(self.root / 'certs', target_is_directory=True)
+        self.expect('allow', ['rg PRIVATE src', 'grep -rn PRIVATE src', 'rg -L TODO src'])
+        self.expect('deny', ['rg -L PRIVATE src', 'grep -Rn PRIVATE src'])
+
+    def test_unreadable_and_binary_files_do_not_stop_a_search(self):
+        (self.root / '.env').chmod(0)
+        (self.root / 'certs/server.key').write_bytes(b'PRIVATE\0\1')
+        self.expect('allow', ['grep -rn API_KEY .', 'grep -rn PRIVATE .'])
+
+    def test_known_credential_files_are_checked_in_a_home_wide_search(self):
+        env = {**os.environ, 'HOME': str(self.root / '.home')}
+        for command, expected in (('grep -rn zzz ~', 'deny'), ('grep -rn TODO ~', 'allow')):
+            result = subprocess.run([str(HOOKS / 'guard-shell.py')], text=True, capture_output=True, check=True, env=env,
+                                    input=json.dumps(self.shell_payload(command, cwd=str(self.root))))
+            self.assertEqual(self.decision(json.loads(result.stdout or '{}')), expected, command)
+
+    def test_built_in_search_tools_follow_the_same_rule(self):
+        for tool, key, value, expected in (('Grep', 'pattern', 'TODO', 'allow'), ('Grep', 'pattern', 'API_KEY', 'deny'),
+                                           ('grep_search', 'Query', 'abc123', 'deny'), ('Grep', 'x', 'y', 'deny'),
+                                           ('find_by_name', 'Pattern', '*.key', 'allow')):
+            data = {'hook_event_name': 'PreToolUse', 'tool_name': tool, 'tool_input': {'path': str(self.root), key: value}}
+            with self.subTest(tool=tool, value=value):
+                self.assertEqual(self.decision(self.run_hook('deny-env-read.py', data)), expected)
 
 
 if __name__ == '__main__':

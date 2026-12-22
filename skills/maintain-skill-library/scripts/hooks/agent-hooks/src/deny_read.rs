@@ -1,6 +1,6 @@
 use crate::secret::{
-    abspath_with_cwd, protected_path, realpath_like_python, secret_name, unsafe_search_scope,
-    SCOPE_REASON,
+    abspath_with_cwd, protected_path, realpath_like_python, search_leaks, secret_name,
+    SearchPattern, SCOPE_REASON,
 };
 use serde_json::{json, Map, Value};
 use std::env;
@@ -195,7 +195,7 @@ pub fn run(_args: &[String]) -> i32 {
     let resolved_str = resolved.to_string_lossy();
 
     let mut deny = protected_path(&path, &cwd) || secret_name(&path) || secret_name(&resolved_str);
-    let mut reason = "Protected file. Use mecca permissions for client defaults or check key names in docs without exposing values.";
+    let mut reason = "This would show a secret file. Check that it exists, or its key names (jq keys, grep -c), without printing values.";
 
     if !deny && SEARCH_TOOLS.contains(&tool.as_str()) {
         let mut globs = Vec::new();
@@ -210,7 +210,12 @@ pub fn run(_args: &[String]) -> i32 {
                 }
             }
         }
-        if unsafe_search_scope(&path, &cwd, true, false, &globs) {
+        let pattern = match ["pattern", "query", "Query"].iter().find_map(|k| ti.get(*k)).and_then(|v| v.as_str()) {
+            _ if tool == "find_by_name" => None, // lists names, never contents
+            Some(text) => Some(SearchPattern::new(&[text.to_string()], false, true)),
+            None => Some(SearchPattern::everything()),
+        };
+        if pattern.is_some_and(|p| search_leaks(&path, &cwd, true, false, &globs, &p)) {
             deny = true;
             reason = SCOPE_REASON;
         }
