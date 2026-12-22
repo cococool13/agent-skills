@@ -3,4 +3,4 @@ interface:
   short_description: "Land and verify a complete project release"
   default_prompt: "Use $ship to update docs, remove obsolete code, land via ci ship, deploy Workers and sites, upload TestFlight builds, submit App Store versions for review, publish to Google Play production and existing public Mac channels, and verify each target."
 policy:
-  allow_implicit_invocation: false
+  allow_implicit_invocation: true
