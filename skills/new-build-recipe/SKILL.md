@@ -17,7 +17,7 @@ Skip when the build has no existing product to learn from.
 
 ## 2. Pick design references
 
-Read `~/.agents/design-refs/DESIGN-PREFS.md` ("Tools, skills, and when"). Cohen's dislikes and the chosen mood win over skill defaults.
+Read `~/.agents/design-refs/DESIGN-PREFS.md`. Cohen's dislikes and the chosen mood win over skill defaults.
 
 - Pick the mood, then query Stacks (`search_library`, `list_designs`, `plan_workflow`, `build_starter_kit`, `get_brief`).
 - Pull real UI flows/screens via `mobbin-design` (Inspo when connected; `refero-design` secondary).
