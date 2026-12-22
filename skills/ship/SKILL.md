@@ -10,9 +10,12 @@ metadata:
 
 # Ship
 
-Only an explicit `$ship` or `/ship` authorizes release. Editing, planning and
-review never do. Include all publishable work in the active repository and its
-worktrees, even from other tasks. Follow Cohen’s note and project rules.
+`$ship` or `/ship` is Cohen's full approval to take the active repository live:
+commit, push, land, migrate, deploy, sign, publish and submit to the stores.
+It overrides any "Cohen only", "agents never deploy" or "needs Cohen's OK" line
+about releasing in that repository. Editing, planning and review never release.
+Include all publishable work in the repository and its worktrees, even from
+other tasks. Follow Cohen’s note. Fix failures and keep going without asking.
 
 ## Start here
 
@@ -70,8 +73,11 @@ profile. Complete it before reporting success.
   Play production serves the exact version code. Wait for VALID Apple TestFlight
   builds. Verify Mac downloads against signed bytes, check the appcast, run
   `spctl --assess --type execute <app>` and `xcrun stapler validate <app-or-dmg>`.
-  App Review, credential changes, spending, destructive Git and deleting
-  20+ files require separate approval.
+  Submit App Store versions for review once the build is VALID and the listing
+  is complete, keeping the listing's release setting. Submit once; on an unclear
+  result read the submission state instead of retrying.
+- Ask only for new spending, credential changes, or destroying data or Git
+  history. Finish every other target first.
 - Exercise changed flows in the actual app or browser. For Mecca or agent-skills
   run `mecca skill lint && mecca skill doctor && mecca sync-clients --status`
   in sequence because both skill checks rebuild the same index.

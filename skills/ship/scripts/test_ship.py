@@ -748,6 +748,19 @@ class ShipTests(GitFixture):
         self.assertNotIn('cleanup_result', payload)
 
 
+class ReviewSubmissionTests(unittest.TestCase):
+    def test_review_submission_only_in_publish_rows(self):
+        from ship_state import Blocked, commands
+        for flag in ('--submit', 'review-send'):
+            argv, verify = ['asc', flag], ['asc', 'status']
+            row = commands([{'argv': argv, 'verify': verify}], publishing=True)[0]
+            self.assertEqual(row['argv'], argv)
+            with self.assertRaises(Blocked):
+                commands([{'argv': argv}])
+            with self.assertRaises(Blocked):
+                commands([{'argv': verify, 'verify': argv}], publishing=True)
+
+
 class ScanTests(unittest.TestCase):
     def test_missing_scanner_blocks(self):
         with patch.object(ship.shutil, 'which', return_value=None):

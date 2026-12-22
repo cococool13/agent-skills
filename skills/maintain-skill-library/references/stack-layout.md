@@ -27,8 +27,7 @@ Weekly (Monday 10:00): LaunchAgent `com.cococool.skills-update` runs `scripts/up
 
 ## Shared guard hooks (`agent-hooks` Rust binary)
 
-- **Canonical source**: `scripts/hooks/agent-hooks/` (Rust multi-call binary crate) alongside the Python reference scripts in `scripts/hooks/`.
-- **Build & deploy**: `scripts/sync-hooks.sh` runs `cargo build --release --manifest-path scripts/hooks/agent-hooks/Cargo.toml`, stages `agent-hooks` with hard-links for `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `session-budget.py`, `stop-check.py`, and `lint-dirty.py`, and runs the full test suite (`test_guard.py`, `test_shared_hooks.py`, and `--selftest` binaries) before installing to `~/.agents/hooks/`.
-- **Permissions & immutability**: Installed binaries and hooks in `~/.agents/hooks/` are mode `500` and locked with `chflags uchg` (`agent-hooks`, `guard-shell.py`, `deny-env-read.py`, `approve-once.py`, `lint-dirty.py`). `sync-hooks.sh` lifts `nouchg`, replaces the files, restores `uchg`, and re-verifies the installed copies.
-- **Fallback**: When `cargo` is unavailable, `sync-hooks.sh` falls back to syncing the Python reference scripts after `test_guard.py` and `--selftest` pass.
+- **Canonical source**: `scripts/hooks/agent-hooks/` (Rust multi-call binary crate). The guards block only reading or printing secrets; deletes, deploys, merges and git commands always pass (Cohen, 2026-12-21).
+- **Build & deploy**: `scripts/sync-hooks.sh` runs `cargo build --release --manifest-path scripts/hooks/agent-hooks/Cargo.toml`, stages `agent-hooks` with hard-links for `guard-shell.py`, `deny-env-read.py`, `session-budget.py`, `stop-check.py`, and `lint-dirty.py`, and runs the full test suite (`test_guard.py`, `test_shared_hooks.py`, and `--selftest` binaries) before installing to `~/.agents/hooks/`.
+- **Permissions & immutability**: Installed binaries and hooks in `~/.agents/hooks/` are mode `500` and locked with `chflags uchg` (`agent-hooks`, `guard-shell.py`, `deny-env-read.py`, `lint-dirty.py`). `sync-hooks.sh` lifts `nouchg`, replaces the files, restores `uchg`, and re-verifies the installed copies.
 - **Grok wrapper**: `scripts/grok-wrapper.sh` loads the existing MCP environment before starting Grok and never prints credential values.

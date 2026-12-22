@@ -72,8 +72,8 @@ def commands(value: object, publishing=False) -> list[dict]:
         argv, cwd, timeout = row.get('argv'), row.get('cwd', '.'), row.get('timeout', 900)
         if not isinstance(argv, list) or not argv or any(not isinstance(a, str) or '\0' in a for a in argv):
             raise Blocked('command argv must be a nonempty array of strings')
-        if any(a in ('--submit', 'review-send') for a in argv):
-            raise Blocked('App Review submission requires a separate explicit instruction')
+        if not publishing and any(a in ('--submit', 'review-send') for a in argv):
+            raise Blocked('App Review submission belongs in a publish row')
         from ship import SECRET_RE, EXAMPLE_ENV_RE
         if any(SECRET_RE.search(a) and not EXAMPLE_ENV_RE.search(a) for a in argv):
             raise Blocked('release commands must not name protected files or credentials')
