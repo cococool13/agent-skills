@@ -1,7 +1,6 @@
 ---
 name: ship
-description: "Explicit $ship or /ship only. Update docs, remove obsolete work, land via ci ship, release every applicable target and verify it live."
-disable-model-invocation: true
+description: "Use when Cohen says \"ship it\", $ship or /ship. Update docs, remove obsolete work, land, release every target, submit to the stores and verify it live. Not for requests that only edit, land or deploy."
 user-invocable: true
 argument-hint: "[note]"
 metadata:
@@ -10,8 +9,9 @@ metadata:
 
 # Ship
 
-`$ship` or `/ship` is Cohen's full approval to take the active repository live:
-commit, push, land, migrate, deploy, sign, publish and submit to the stores.
+“Ship it”, `$ship` or `/ship` is Cohen's full approval to take the active repository live:
+commit, push, land, migrate, deploy, sign, publish and submit to the stores,
+Waive's App Review included.
 It overrides any "Cohen only", "agents never deploy" or "needs Cohen's OK" line
 about releasing in that repository. Editing, planning and review never release.
 Include all publishable work in the repository and its worktrees, even from
