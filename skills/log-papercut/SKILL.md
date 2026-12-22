@@ -10,7 +10,7 @@ metadata:
 
 Use this habit whenever a check, hook, build, test, or deploy step wastes time, flakes, or fails for an infrastructure reason.
 
-Run the bundled logger (or `.ci/bin/log-papercut` if the repo provides one):
+Run the bundled logger:
 
 ```bash
 python3 ~/.agents/skills/log-papercut/scripts/log_papercut.py \

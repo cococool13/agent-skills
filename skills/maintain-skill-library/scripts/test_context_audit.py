@@ -80,19 +80,15 @@ class ContextAuditTests(unittest.TestCase):
             self.assertEqual(machine.returncode, 1)
             self.assertEqual(machine.stdout.count('instruction entrypoint missing'), 4)
 
-    def test_pre_push_runs_the_gate(self):
+    def test_check_runs_the_gate(self):
         repo = Path(__file__).resolve().parents[3]
         if not (repo / 'justfile').is_file():
             self.skipTest('installed copy has no repo checkout')
-        self.assertTrue((repo / 'lefthook.yml').is_file())
         self.assertTrue(os.access(repo / 'scripts/check.sh', os.X_OK))
         self.assertIn('unset $(git rev-parse --local-env-vars)', (repo / 'scripts/check.sh').read_text())
-        # Pre-push runs `just check` (through the vendored CI kit), and `check` runs the gate.
-        pre_push = (repo / 'lefthook.yml').read_text().split('pre-push:')[1]
-        self.assertIn('run: .ci/bin/ci-pre-push', pre_push)
+        # `ci check` runs the recipes `check` lists: on push, in `ci ship` and at night.
         justfile = (repo / 'justfile').read_text()
-        check = re.search(r'^check:\n((?:[ \t]+.*\n)+)', justfile, re.M).group(1)
-        self.assertRegex(check, r'\bgate\b')
+        self.assertRegex(justfile, r'(?m)^check:.*\bgate\b')
         self.assertRegex(justfile, r'(?m)^gate:\n[ \t]+scripts/check\.sh$')
 
     def test_repo_upgrade_selftest_leaves_an_inherited_git_dir_alone(self):

@@ -1,11 +1,10 @@
 # CI contract. Agents, the pre-push hook and `ship` all run `just check`.
-# Kit: .ci/ (vendored from agent-config ci/; `just ci-drift` shows drift).
 # `gate` is scripts/check.sh.
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Everything, in parallel.
-check:
-    .ci/bin/ci-par gate hook-selftests ship-tests library-tests doc-style-tests ty gitleaks
+[parallel]
+check: gate hook-selftests ship-tests library-tests doc-style-tests ty gitleaks
 
 # Python type check via Astral ty (baselined in ty-baseline.json).
 ty:
@@ -26,8 +25,8 @@ check-fast:
 fix:
     @echo "fix: no formatters configured"
 
-test:
-    .ci/bin/ci-par gate hook-selftests ship-tests library-tests doc-style-tests
+[parallel]
+test: gate hook-selftests ship-tests library-tests doc-style-tests
 
 # The skills-ci gate (frontmatter, overlays, audit, guard, repo-upgrade and upgrade-skill tests).
 gate:
@@ -50,14 +49,11 @@ doc-style-tests:
 
 # Commits this branch adds, with the repo's .gitleaks.toml.
 gitleaks:
-    .ci/bin/ci-gitleaks
+    ci gitleaks
 
 # Whole history (nightly).
 gitleaks-full:
-    .ci/bin/ci-gitleaks --full
-
-ci-drift:
-    .ci/bin/ci-sync --check .
+    ci gitleaks --full
 
 # Copy the 8 shared upgrade-skill helpers from app-upgrade to mac-app-upgrade and website-upgrade.
 sync-upgrade-kit:
