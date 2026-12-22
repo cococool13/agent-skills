@@ -8,7 +8,7 @@ Adapt paths and schedule names to your machine. Below is how Cohen's Mac is laid
 | --- | --- | --- |
 | Personal skills | `cococool13/agent-skills` -> `~/.agents/skills` | manual `skills update <name>` |
 | Upstream skills | emilkowalski, vercel-labs, uizze, citrolabs, etc. | unpinned; weekly job pulls latest via `npx -y skills@latest` |
-| Local overlays | `~/.agents/skill-overlays/` (`descriptions/` links to this repo's `overlays/descriptions/`) | `post-update-patches.py` after every update |
+| Local overlays | `~/.agents/skill-overlays/` (`descriptions/` and `instruction-edits.json` link to this repo's `overlays/`) | `post-update-patches.py` after every update |
 
 - `~/.agents/skills` is the canonical store for shared personal and source-managed skills. Do not install duplicate real copies into client skill folders.
 - Client skill directories (`~/.claude/skills`, `~/.cursor/skills`, `~/.codex/skills`, `~/.gemini/skills`, `~/.gemini/config/skills`, `~/.config/opencode/skills`, `~/.grok/skills`) are symlink views managed by `sync-claude-skills.py`. Cursor also indexes `~/.claude/skills`.

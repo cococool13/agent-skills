@@ -5,16 +5,16 @@ description: "Use before reading or controlling web pages or native Mac apps. Ro
 
 # Agent browsing and computer use
 
-Cohen's agents share one unified setup on this Mac: **Aside** (`aside`) is the sole tool for both **web browsing** and **native macOS app automation**. Search is Cohen's own browser and his default: never drive it, open tabs in it, run `open https://...` (which launches Search), or change the default.
+Cohen's agents share one unified setup on this Mac: **Aside** (`aside`) comes first for both **web browsing** and **native macOS app automation**. If Aside can't connect after the retry in [If it's broken](#if-its-broken), say so and use the client's built-in browser pane for web pages. Search is Cohen's own browser and his default: never drive it, open tabs in it, run `open https://...` (which launches Search), or change the default.
 
 ## Pick the tool
 
 | Job | Use | Skill / details |
 | --- | --- | --- |
-| Multi-step authenticated web task, SaaS workflow, or research | `aside exec "<prompt>"` or `aside` MCP `exec` | `aside` (`aside guide`) |
-| Direct DOM/screenshot inspection, deterministic QA, or scripted extraction | `aside repl` or `aside` MCP `repl` | `aside` (`aside guide repl`) |
+| Multi-step authenticated web task, SaaS workflow, or research | `aside exec "<prompt>"` or `aside` MCP `exec` | `aside-browser` (`aside guide`) |
+| Direct DOM/screenshot inspection, deterministic QA, or scripted extraction | `aside repl` or `aside` MCP `repl` | `aside-browser` (`aside guide repl`) |
 | Gmail, Docs, Sheets, Slack, Notion, LinkedIn, YouTube | Aside built-in site skills inside `aside repl` / `aside exec` | `aside skills list` |
-| Native macOS app GUI automation | `aside-computer-use` MCP `repl` (`computer.getApp(...)`) | `aside` |
+| Native macOS app GUI automation | `aside-computer-use` MCP `repl` (`computer.getApp(...)`) | `aside-browser` |
 
 - Plain static docs or an unauthenticated API: `curl` or web fetch is fine.
 - For any real web page (logged-in, interactive, JS-rendered, screenshots, DevTools/CDP), use **Aside** (`aside exec`, `aside repl`, or the `aside` MCP server).

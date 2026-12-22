@@ -1,0 +1,1 @@
+Use when building a new website, page or web component, or when Hallmark is named. Apps stay with appllama-app-design-skill or swiftui-expert-skill. Skip an existing page unless the prompt says /hallmark redesign.

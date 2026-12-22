@@ -34,7 +34,7 @@ Cursor scans the working tree (like `gitleaks detect --no-git`). A clean `git lo
 
 ## With /ship
 
-After `ship.py --apply` and before `wrangler deploy`, run preflight. If it fails, fix allowlists or secrets before deploy — do not retry deploy blindly.
+After `ci ship` lands the change and before `wrangler deploy`, run preflight. If it fails, fix allowlists or secrets before deploy — do not retry deploy blindly.
 
 ## Report
 

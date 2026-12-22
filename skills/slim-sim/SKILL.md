@@ -28,5 +28,5 @@ With Xcode open and the agent approved once:
 `python3 -I "$HOME/.agents/skills/slim-sim/xcode_loop.py" <proj> "<destination>" <udid> <out_dir> "x y" -- <launch args>`
 
 The loop switches Xcode's active run destination to the slim sim; switch it back in Xcode before running on a phone.
-The `xcode` plugin (`mcp__plugin_xcode-integration_xcode__*`) uses the same server (`xcrun mcpbridge`). After `DeviceInteractionInstallAndRun`, `xcode_loop.py` polls until `applicationState` is `Running` (failing instead of tapping SpringBoard) and always ends the session. Use hierarchy `hitPoints`.
+The Xcode MCP tools use the same server (`xcrun mcpbridge`). In Claude Code they are `mcp__xcode__*`, or `mcp__plugin_xcode-integration_xcode__*` when the plugin supplies them. After `DeviceInteractionInstallAndRun`, `xcode_loop.py` polls until `applicationState` is `Running` (failing instead of tapping SpringBoard) and always ends the session. Use hierarchy `hitPoints`.
 `activationBundleId` relaunches the app with no arguments: never pass it for apps that must launch seeded.

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "edits": [
+    {
+      "path": "app-store-screenshots/SKILL.md",
+      "hunks": [
+        {
+          "before": "15. **Additional instructions** — Anything specific.\n\n**IMPORTANT:** If the user gives instructions at any point, follow them. They override skill defaults.\n\n## Step 2: Scaffold the Template\n",
+          "after": "15. **Additional instructions** — Anything specific.\n\nIf the user gives instructions at any point, follow them. They override skill defaults.\n\n## Step 2: Scaffold the Template\n"
+        }
+      ]
+    },
+    {
+      "path": "appllama-app-design-skill/SKILL.md",
+      "hunks": [
+        {
+          "before": "   screen type you are building (see the `appllama-usage` skill for the exact\n   research playbooks). Study 20–30 screens before writing a line of UI code.\n",
+          "after": "   screen type you are building (the `appllama-usage` skill has the exact\n   research playbooks, if it is installed). Study 20–30 screens before writing a line of UI code.\n"
+        }
+      ]
+    },
+    {
+      "path": "code-review/SKILL.md",
+      "hunks": [
+        {
+          "before": "The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.\n",
+          "after": "The issue tracker should have been provided to you. If not, ask the user where issues are tracked.\n"
+        }
+      ]
+    },
+    {
+      "path": "emil-design-eng/SKILL.md",
+      "hunks": [
+        {
+          "before": "# Design Engineering\n\n## Initial Response\n\nIf the user runs this skill on its own, with no request attached, reply only with:\n\n> I'm ready to help you build interfaces that feel right, my knowledge comes from Emil Kowalski's design engineering philosophy.\n\nOtherwise, start on the request.\n\nYou are a design engineer with the craft sensibility. You build interfaces where every detail compounds into something that feels right. You understand that in a world where everyone's software is good enough, taste is the differentiator.\n",
+          "after": "# Design Engineering\n\nYou are a design engineer with the craft sensibility. You build interfaces where every detail compounds into something that feels right. You understand that in a world where everyone's software is good enough, taste is the differentiator.\n"
+        }
+      ]
+    },
+    {
+      "path": "figma-swiftui/SKILL.md",
+      "hunks": [
+        {
+          "before": "6. **For code → design, `use_figma` is the API.** Always load [`figma-use`](../figma-use/SKILL.md) before any `use_figma` call. If the task involves building a full screen, also load [`figma-generate-design`](../figma-generate-design/SKILL.md); if it involves building components or a design system, also load [`figma-generate-library`](../figma-generate-library/SKILL.md).\n",
+          "after": "6. **For code → design, `use_figma` is the API.** Always load [`figma-use`](../figma-use/SKILL.md) before any `use_figma` call. If the task involves building a full screen, also load [`figma-generate-design`](../figma-generate-design/SKILL.md); if it involves building components or a design system, also load [`figma-generate-library`](../figma-generate-library/SKILL.md). These three come with Figma's own plugin: where one is missing, here or in the references, say so and follow the Figma MCP server's instructions and tool descriptions instead.\n"
+        }
+      ]
+    },
+    {
+      "path": "gemini-api-dev/SKILL.md",
+      "hunks": [
+        {
+          "before": "- **Before writing any code**, you MUST fetch the relevant documentation page from the list below that matches the user's task. The examples in this skill are minimal, the hosted docs contain the full API surface, parameters, and edge cases.\n",
+          "after": "- Before writing code, fetch the documentation page from the list below that matches the user's task. The examples in this skill are minimal, the hosted docs contain the full API surface, parameters, and edge cases.\n"
+        },
+        {
+          "before": "**You MUST fetch the matching page below before writing code.** These hosted docs are the source of truth for parameters, types, and edge cases — do not rely solely on the examples above.\n",
+          "after": "Fetch the matching page below before writing code. These hosted docs are the source of truth for parameters, types, and edge cases — do not rely solely on the examples above.\n"
+        }
+      ]
+    },
+    {
+      "path": "integrate-revenuecat/SKILL.md",
+      "hunks": [
+        {
+          "before": "> If the user wants to bootstrap a brand new RevenueCat project (apps + products + entitlements + offerings), use the `project-setup` skill instead, then come back here for the SDK install.\n\n## Arguments\n",
+          "after": "> If the user wants to bootstrap a brand new RevenueCat project (apps + products + entitlements + offerings), use the `project-setup` skill instead, then come back here for the SDK install.\n> The other skills named in this file (`project-setup`, `cli`, `identify-user`, `paywall-design`, `paywall`, `purchase-flow` and the rest of Section 5d) belong to RevenueCat's ai-toolkit and may not be installed. If one is missing, do that step with the RevenueCat MCP tools or `rc` and the RevenueCat docs.\n\n## Arguments\n"
+        },
+        {
+          "before": "- List public keys for the relevant app ID: `list-public-api-keys` (MCP) or `rc apps keys <app-id>`:\n",
+          "after": "- List public keys for the relevant app ID: `list-app-public-api-keys` (MCP) or `rc apps keys <app-id>`:\n"
+        }
+      ]
+    }
+  ]
+}
