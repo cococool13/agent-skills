@@ -1,0 +1,10 @@
+# Made-up values in old versions of the fingerprint tests.
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/app-upgrade/scripts/test_fingerprint_run.py:generic-api-key:209
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/app-upgrade/scripts/test_fingerprint_run.py:generic-api-key:237
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/app-upgrade/scripts/test_fingerprint_run.py:generic-api-key:291
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/mac-app-upgrade/scripts/test_fingerprint_run.py:generic-api-key:209
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/mac-app-upgrade/scripts/test_fingerprint_run.py:generic-api-key:237
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/mac-app-upgrade/scripts/test_fingerprint_run.py:generic-api-key:291
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/website-upgrade/scripts/test_fingerprint_run.py:generic-api-key:209
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/website-upgrade/scripts/test_fingerprint_run.py:generic-api-key:237
+0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/website-upgrade/scripts/test_fingerprint_run.py:generic-api-key:291
