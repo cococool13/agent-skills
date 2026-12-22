@@ -5,7 +5,7 @@ description: "Use when creating or editing a .canvas.tsx artifact or choosing an
 
 # Canvas routing
 
-For visual design direction, follow `~/.agents/design-refs/DESIGN-PREFS.md` ("Tools, skills, and when"). This skill only picks the artifact runtime.
+For visual design direction, follow `~/.agents/design-refs/DESIGN-PREFS.md`. This skill only picks the artifact runtime.
 
 Determine the active client before selecting a format. Files installed by another client on this Mac do not establish runtime support.
 
