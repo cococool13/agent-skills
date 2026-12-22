@@ -63,4 +63,4 @@ Use only adapters present in `adapters.json` (`skill` via Skill tool, `read-file
 | Lab a11y & performance | Local Lighthouse first (`npx --yes lighthouse@12.8.2` on local/preview URLs) |
 | Model-check a high-rank machine | `statechart` (`statechartCommand` from `adapters.json`; requires `statechartReady: true`) |
 | Diff blast radius & review | `blast-radius`, `ponytail-review`, `tdd` |
-| Adversarial, formal-gen & persona QA | `interrogate`, `arena`, `create-formal-verification-skill`, `launch-qa-five-personas`, `preship-four-personas` (recommend unless user named them) |
+| Adversarial, formal-gen & persona QA | `interrogate`, `arena`, `create-formal-verification-skill`, `launch-qa` (recommend unless user named them) |

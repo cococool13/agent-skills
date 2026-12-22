@@ -46,9 +46,10 @@ Never repeat an uncertain push, deploy or upload.
    generated files. Check callers before removing stale code, flags and dependencies.
    Preserve compatibility, migration paths, credit and tests.
 4. Run independent checks in parallel. Use Mecca build slots and simulator locks.
-   Run `ci check` on the final candidate and reuse valid receipts. Require SHIP
-   from `preship-four-personas` for customer-facing changes. For web launches,
-   signup, pricing or checkout require `launch-qa-five-personas` PASS on an isolated preview.
+   Run `ci check` on the final candidate and reuse valid receipts. For landing page, pricing or store
+   listing changes, confirm that every claim is true and provable, every price
+   shows its billing period, and privacy and terms are linked. For web launches,
+   signup, pricing or checkout require `launch-qa` PASS on an isolated preview.
 5. Recheck freeze. Land once via `ci ship`. Use `--direct` only for eligible solo
    or trivial changes. Put nonempty `Rollback:`, `Observability:` and `Risk:` lines
    in the PR body or latest commit (commit for direct). Preserve human credit.
