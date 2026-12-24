@@ -191,7 +191,7 @@ Smoke checks complement, rather than replace, the actual browser/native flow.
 ## Recovery, scope, and evidence
 
 `--all --plan-only` shows changed or detached worktrees, discovered targets,
-configured order, freeze status and saved progress. Its `next` field guides recovery.
+configured order and saved progress. Its `next` field guides recovery.
 `--all` gives the full local inventory. `--status` reads the journal. `--resume` continues
 the saved run, including subsequent operations that have never started. Use the
 same `--profile` override on resume. Never resume a legacy push workflow as

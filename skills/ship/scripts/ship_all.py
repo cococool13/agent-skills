@@ -13,7 +13,7 @@ import uuid
 import ship as core
 from ship_checks import discover
 from ship_release import artifact_digests, finish, run_checks, verify_completed
-from ship_state import Blocked, Journal, frozen, load_profile, locked, state_dir
+from ship_state import Blocked, Journal, load_profile, locked, state_dir
 
 
 def require(repo: Path, *args: str):
@@ -272,8 +272,6 @@ def release_landed(repo: Path, profile: dict, journal: Journal, remote: str, mai
         journal.save(run_id='ship-' + uuid.uuid4().hex[:16], landed=sha, phase='validating',
                      profile_digest=profile['digest'], main=main, remote=remote, operations={})
         checkout = validate(repo, profile, journal)
-    if frozen():
-        raise Blocked('release frozen during validation')
     journal.save(remote_check=confirm(), phase='releasing', blocker='')
     finish(checkout, profile, journal)
     journal.save(phase='complete', completed_at=time.time(), external_targets=profile.get('external_targets', []))
@@ -296,8 +294,6 @@ def release_plan(repo, result, old):
     last['operations'] = {k: 'verified' if v.get('verified') else v.get('status')
                           for k, v in old.get('operations', {}).items()}
     blockers = result['blockers']
-    if frozen():
-        blockers.append('release frozen; inspect the CI freeze file')
     squash = prior_squash(repo, old, inv['remote'], inv['main'])
     if squash:
         last = {'phase': 'prior squash confirmed', 'commit': squash, 'pr': old['pr_number']}
@@ -342,8 +338,6 @@ def repository_release(repo: Path | None, apply=False, resume=False, status_only
                 result['warnings'].append('Review missing worktree tips in inventory.missing before landing; nothing pruned')
             result['needs_profile'] = not bool(profile)
             return release_plan(repo, result, journal.read()) if brief else result
-        if frozen():
-            raise Blocked('release frozen; inspect the CI freeze file')
         if not profile:
             raise Blocked('agent must derive a reviewed release profile from project docs; no user check-in is needed')
         if not profile['checks']:

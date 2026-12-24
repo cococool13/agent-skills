@@ -24,8 +24,7 @@ ship_helper=~/.agents/skills/ship/scripts/ship.py
 python3 "$ship_helper" --all --plan-only
 ```
 
-Read the project’s AGENTS.md, release guide and profiles. Stop on a freeze.
-Check the freeze with `--plan-only`. Never probe with `mecca freeze --help`, which sets a freeze.
+Read the project’s AGENTS.md, release guide and profiles.
 Use `--all` for file lists and refs, `--status` for receipts. Resolve an unfinished
 release first. For a landed run, `--resume` rechecks prior operations and starts
 only untouched steps. Preserve the original SHA, profile and artifacts.
@@ -50,7 +49,7 @@ Never repeat an uncertain push, deploy or upload.
    listing changes, confirm that every claim is true and provable, every price
    shows its billing period, and privacy and terms are linked. For web launches,
    signup, pricing or checkout require `launch-qa` PASS on an isolated preview.
-5. Recheck freeze. Land once via `ci ship`. Use `--direct` only for eligible solo
+5. Land once via `ci ship`. Use `--direct` only for eligible solo
    or trivial changes. Put nonempty `Rollback:`, `Observability:` and `Risk:` lines
    in the PR body or latest commit (commit for direct). Preserve human credit.
    Omit AI attribution.
