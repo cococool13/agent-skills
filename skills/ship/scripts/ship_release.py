@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ship_state import Blocked, Journal, contained, frozen
+from ship_state import Blocked, Journal, contained
 
 
 def capture(argv: list[str], cwd: Path, timeout=60, account='') -> subprocess.CompletedProcess:
@@ -142,8 +142,6 @@ def watch_ci(repo: Path, config: dict, journal: Journal) -> list[dict]:
 
 
 def external(name: str, argv: list[str], cwd: Path, journal: Journal, timeout=1800, account=''):
-    if frozen():
-        raise Blocked(f'release frozen before {name}; resume after thaw')
     if not journal.intent(name):
         return
     result = capture(substitute(argv, journal), cwd, timeout, account)

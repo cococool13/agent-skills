@@ -428,19 +428,6 @@ class ProviderTests(GitFixture):
         with patch('ship_release.read_json', return_value=rows), self.assertRaises(Blocked):
             watch_ci(self.repo, {'workflows': ['deploy.yml'], 'timeout': 1}, journal)
 
-    def test_new_freeze_after_verification_prevents_next_write(self):
-        journal = self.journal()
-        freeze = self.root / 'freeze'
-        row = {'argv': ['true'], 'verify': ['verify']}
-        def check(*args, **kwargs):
-            freeze.touch()
-            return {'sha': journal.data['sha'], 'published': True, 'id': 'first'}
-        with patch.dict('os.environ', CI_FREEZE_FILE=str(freeze)), patch('ship_release.read_json', side_effect=check), \
-                self.assertRaisesRegex(Blocked, 'frozen before publish-1'):
-            finish(self.repo, {'deploy': {'mode': 'none'}, 'publish': [row, row]}, journal)
-        self.assertTrue(journal.data['operations']['publish-0']['verified'])
-        self.assertNotIn('publish-1', journal.data['operations'])
-
     def test_same_sha_different_provider_build_does_not_replace_receipt(self):
         journal = self.journal()
         journal.done('publish-0', verified=True, id='original', build=4)

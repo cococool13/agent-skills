@@ -24,10 +24,6 @@ def git(repo: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def frozen():
-    return Path(os.environ.get('CI_FREEZE_FILE') or '~/.config/ci/freeze').expanduser().exists()
-
-
 def state_dir(repo: Path) -> Path:
     common = Path(git(repo, 'rev-parse', '--git-common-dir'))
     common = common if common.is_absolute() else repo / common
