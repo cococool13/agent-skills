@@ -42,3 +42,11 @@ timeout = 3600
 - **Undo:** ship notes the Worker or Pages version that is live before a release. If a `[[smoke]]` page breaks after the deploy, it puts that version back. Give every site one smoke row for the page and one for its main action.
 - **Private profile:** `<git dir>/ship/profile.toml` is used when the repo has no `ship.toml`.
 - **Records:** `<git dir>/ship/` holds the current release, `runs/` for past ones and `logs/`. Copies of older releases are removed after each success, with any edits kept as a patch in `runs/`.
+
+## Execution order
+
+`--land` accepts only a confirmed `ci ship --json` merge whose remote tree matches the checked PR head. For a pending merge, inspect the PR and wait for its actual merge SHA. Do not rerun landing.
+
+Preparation stays serial. Adjacent root checks matching plain `[[stages]]` entries in the landed `ci.toml` (only `name` and `cmd`) run together, up to four at once. Other commands, including builds outside that set, form barriers. A failed group blocks all writes. The release repeats checks that prepare artifacts, even after CI passed.
+
+`--submit` requires a completed release and rechecks test receipts before writing. Each store command must promote the tested identity. Never configure an upload that rebuilds the tested app as a promotion.

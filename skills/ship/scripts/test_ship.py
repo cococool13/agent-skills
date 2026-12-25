@@ -94,6 +94,91 @@ class ReleaseTests(GitFixture):
     def go(self, *args, **kwargs):
         return release(self.repo, *args, say=self.said.append, **kwargs)
 
+    def test_submit_needs_a_completed_release(self):
+        self.profile(publish=('ios', 'play-production'))
+        with self.assertRaises(Blocked):
+            self.go(submit=True)
+        self.assertEqual(self.actions(), [])
+
+    def test_production_upload_cannot_rebuild_a_tested_app(self):
+        self.commit('ship.toml', '[[checks]]\nargv=["true"]\n[[publish]]\nname="Play production"\n'
+                    'argv=["python3","scripts/native_release.py","upload-production","{sha}"]\n'
+                    f'verify={self.argv("verify-store")}\n')
+        self.go()
+        with self.assertRaisesRegex(Blocked, 'promote'):
+            self.go(submit=True)
+        self.assertEqual(Journal(self.repo).read()['operations'], {})
+
+    def test_changed_test_build_blocks_submission(self):
+        self.profile(publish=('ios', 'play-production'))
+        self.go()
+        (self.root / 'build').write_text('2')
+        with self.assertRaises(Blocked):
+            self.go(submit=True)
+        self.assertNotIn('play-production', self.actions())
+
+    def test_supersede_cannot_repeat_two_uncertain_uploads(self):
+        self.profile()
+        self.provider_fails('ios', 'verify-ios', 'android', 'verify-android')
+        with self.assertRaises(Blocked):
+            self.go()
+        with self.assertRaises(Blocked):
+            self.go(supersede=True)
+        self.assertEqual([self.actions().count(k) for k in ('ios', 'android')], [1, 1])
+
+    def test_scoped_just_check_is_not_a_receipt(self):
+        self.commit('ci.toml', '[[stages]]\nname="test"\ncmd="just check"\nscope_not=["code/*"]\n')
+        original = subprocess.run
+        def receipt(argv, **kw):
+            return subprocess.CompletedProcess(argv, 0) if argv[0] == 'ci' else original(argv, **kw)
+        with patch.object(subprocess, 'run', side_effect=receipt):
+            self.assertFalse(ship_release.reusable(self.repo, 'HEAD', ['just', 'check']))
+
+    def test_parallel_groups_respect_locks_and_build_order(self):
+        (self.repo / 'ci.toml').write_text(
+            '[[stages]]\nname="a"\ncmd="lint"\n[[stages]]\nname="b"\ncmd="unit"\n'
+            '[[stages]]\nname="c"\ncmd="build"\nlock="mac-build"\n')
+        rows = [dict(argv=[cmd], cwd='.') for cmd in ['lint', 'unit', 'build', 'unit', 'bundle']]
+        self.assertEqual(list(ship_release.batches(self.repo, rows)),
+                         [rows[:2], [rows[2]], [rows[3]], [rows[4]]])
+
+    def test_parallel_failure_stops_before_the_build(self):
+        self.commit('ci.toml', '[[stages]]\nname="a"\ncmd="true"\n[[stages]]\nname="b"\ncmd="false"\n')
+        self.profile(extra='[[checks]]\nargv=["true"]\n[[checks]]\nargv=["false"]\n')
+        with self.assertRaises(Blocked):
+            self.go()
+        self.assertEqual(self.actions(), [])
+        self.assertEqual([r['status'] for r in Journal(self.repo).read()['checks']], ['passed', 'failed (exit 1)'])
+
+    def test_python_setup_failure_does_not_wait_for_provider(self):
+        with patch.object(ship_release, 'time', wraps=ship_release.time) as clock, self.assertRaises(Blocked):
+            clock.sleep.side_effect = AssertionError('retried a permanent error')
+            ship_release.settle(lambda: ship_release.read_json(
+                [sys.executable, '-c', 'import missing_ship_test_module'], self.repo), 60)
+
+    def test_landing_requires_confirmed_merge_and_same_tree(self):
+        sha = self.profile()
+        other = self.commit(push=False)
+        self.git('revert', '--no-edit', other)
+        checked = self.git('rev-parse', 'HEAD')  # same tree as the squash, different commit
+        self.assertNotEqual(checked, sha)
+        original = subprocess.run
+
+        def ci(argv, **kw):
+            if argv == ['ci', 'ship', '--json']:
+                return subprocess.CompletedProcess(argv, 0, json.dumps(report))
+            return original(argv, **kw)
+        with patch.object(subprocess, 'run', side_effect=ci):
+            for action, head in [('merge-pending', sha), ('merge-unconfirmed', sha), ('merged', other)]:
+                report = dict(action=action, dry_run=False, commit_sha=head)
+                with self.assertRaises(Blocked):
+                    self.go(land=True)
+                self.assertEqual(self.actions(), [])
+            report = dict(action='merged', dry_run=False, commit_sha=checked)
+            self.assertEqual(self.go(land=True), 0)
+            self.assertEqual(Journal(self.repo).read()['landed'], sha)
+            self.assertEqual(self.actions().count('worker'), 1)
+
     def test_releases_in_order_then_only_rechecks(self):
         sha = self.profile()
         self.assertEqual(self.go(), 0)
@@ -126,6 +211,7 @@ class ReleaseTests(GitFixture):
         self.profile()
         self.provider_fails('ios')  # exits 1, yet the provider shows the build
         self.assertEqual(self.go(), 0)
+        self.assertEqual(self.actions().count('verify-ios'), 1)
 
     def test_supersede_repeats_only_the_step_that_never_went_out(self):
         self.profile()
@@ -399,6 +485,50 @@ class PlanTests(GitFixture):
         self.git('switch', '-q', 'main')
         return sha
 
+    def test_missing_pr_evidence_is_not_an_empty_list(self):
+        with patch.object(ship, 'ask', return_value=None), patch.object(ship, 'git', return_value='https://github.com/example/test'), self.assertRaises(Blocked):
+            ship.pull_requests(self.repo, 'open')
+
+    def test_failed_status_is_not_clean(self):
+        with patch.object(ship, 'ask', return_value=None), self.assertRaises(Blocked):
+            ship.edits({'path': self.repo, 'missing': False})
+
+    def test_no_cleanup_or_merged_query_when_only_main_exists(self):
+        with patch.object(ship, 'pull_requests', return_value=[]) as pulls:
+            self.assertNotIn('--clean', '\n'.join(ship.plan(self.repo)))
+        pulls.assert_called_once_with(self.repo, 'open')
+
+    def test_unfetched_draft_is_not_ready(self):
+        draft = dict(number=1, headRefName='fork', headRefOid='a' * 40, isDraft=True)
+        with patch.object(ship, 'pull_requests', side_effect=lambda repo, state: [draft] if state == 'open' else []):
+            text = '\n'.join(ship.plan(self.repo))
+        self.assertIn('READY TO LAND\n  nothing', text)
+        self.assertIn('draft', text)
+        self.assertNotIn('NEXT: land', text)
+
+    def test_action_required_blocks_landing(self):
+        pr = dict(number=1, isDraft=False, statusCheckRollup=[{'conclusion': 'ACTION_REQUIRED'}])
+        self.assertTrue(ship.why_wait({'subject': 'finished'}, 'clean', pr, None, 0, 'main'))
+
+    def test_changes_requested_blocks_landing(self):
+        pr = dict(number=1, isDraft=False, reviewDecision='CHANGES_REQUESTED')
+        self.assertTrue(ship.why_wait({'subject': 'finished'}, 'clean', pr, None, 0, 'main'))
+
+    def test_validation_failure_has_a_next_step(self):
+        sha = self.commit('ship.toml', '[[checks]]\nargv=["false"]\n[[publish]]\nargv=["up"]\nverify=["ok"]\n')
+        Journal(self.repo).save(landed=sha, phase='validating', operations={})
+        self.assertIn('NEXT: ship.py --resume', self.plan())
+
+    def test_stale_fetch_blocks_planning(self):
+        self.git('remote', 'set-url', 'origin', '../missing.git')
+        with self.assertRaises(Blocked):
+            self.plan()
+
+    def test_removed_checkout_page_triggers_price_review(self):
+        self.commit('shop.html', '<p>Checkout price</p>')
+        self.git('rm', 'shop.html')
+        self.assertIn('price check', self.plan())
+
     def test_clean_source_repo(self):
         text = self.plan()
         self.assertIn('source only', text)
@@ -522,6 +652,16 @@ class CleanTests(GitFixture):
         self.assertIn('used in the last day', self.clean(idle=86400))
         self.assertIn('in use', self.clean(busy=[path / 'src']))
         self.assertTrue(path.exists())
+
+    def test_branch_that_advanced_during_cleanup_stays(self):
+        self.git('branch', 'done')
+        with patch.object(ship, 'pull_requests', return_value=[]):
+            plan = ship.look(self.repo)
+        self.git('switch', '-q', 'done')
+        new = self.commit(push=False)
+        self.git('switch', '-q', 'main')
+        ship_clean.clean_up(self.repo, 'main', plan['landed'], plan['trees'], lambda _: None)
+        self.assertEqual(self.git('rev-parse', 'done'), new)
 
     def test_current_branch_and_main_stay(self):
         self.git('switch', '-qc', 'here')

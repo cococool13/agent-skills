@@ -3,6 +3,7 @@
 
   ship.py               plan: read-only, one screen
   ship.py --everything  the same question for every project in ~/src, one line each
+  ship.py --land        ci ship, then release only the tree it checked
   ship.py --landed      release what is on the remote main branch; apps go to testers only
   ship.py --resume      confirm and finish a release that stopped
   ship.py --submit      send the tested build to the stores
@@ -71,7 +72,10 @@ def checkouts(repo: Path) -> list[dict]:
 def edits(tree: dict) -> dict:
     if tree['missing']:
         return tree
-    listing = (ask(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '-uall'], tree['path']) or '').split('\0')
+    status = ask(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '-uall'], tree['path'])
+    if status is None:
+        raise Blocked(f"cannot check edits in {tree['path']}")
+    listing = status.split('\0')
     names, skip = [], False
     for entry in listing:
         if skip or not entry:  # the second half of a rename
@@ -96,27 +100,34 @@ def merged_already(repo: Path, base: str, tip: str) -> str:
 
 
 def pull_requests(repo: Path, state: str) -> list[dict]:
-    fields = 'number,headRefOid' if state == 'merged' else 'number,headRefName,headRefOid,isDraft,statusCheckRollup'
+    fields = 'number,headRefOid' if state == 'merged' else 'number,headRefName,headRefOid,isDraft,statusCheckRollup,reviewDecision'
     try:
-        return json.loads(ask(['gh', 'pr', 'list', '--state', state, '--limit', '200', '--json', fields], repo) or '[]')
+        rows = json.loads(ask(['gh', 'pr', 'list', '--state', state, '--limit', '200', '--json', fields], repo) or 'null')
     except ValueError:
-        return []
+        rows = None
+    if rows is None and git(repo, 'remote', 'get-url', 'origin').startswith(('/', './', '../', 'file://')):
+        return []  # local Git remote, no PR service
+    if not isinstance(rows, list) or (state == 'open' and len(rows) >= 200):
+        raise Blocked(f'cannot confirm {state} PRs; check GitHub access and pagination')
+    return rows
 
 
 def pr_note(pr: dict) -> str:
     results = {str(c.get('conclusion') or c.get('state') or 'PENDING').upper() for c in pr.get('statusCheckRollup') or []}
-    checks = ('checks failing' if results & {'FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED'}
-              else 'checks running' if results & {'PENDING', 'EXPECTED'} else 'checks pass' if results else 'no checks')
+    checks = ('checks failing' if results & {'FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STALE', 'STARTUP_FAILURE'}
+              else 'checks running' if results - {'SUCCESS', 'SKIPPED', 'NEUTRAL'} else 'checks pass' if results else 'no checks')
     return f"PR #{pr['number']}{' draft' if pr['isDraft'] else ''}, {checks}"
 
 
 def why_wait(row: dict, state: str, pr: dict | None, tree: dict | None, now: float, main: str) -> str:
     """Why a branch is not ready to land, or '' when it is finished work."""
-    if tree and tree['files']:
-        return f"{len(tree['files'])} unsaved edit(s) in {tree['path']}"
+    if tree and (tree['files'] or tree['secret']):
+        return f"{len(tree['files']) + len(tree['secret'])} unsaved edit(s) in {tree['path']}"
     if state == 'conflict':
         return f'conflicts with {main}'
-    if pr and (pr['isDraft'] or 'pass' not in pr_note(pr) and 'no checks' not in pr_note(pr)):
+    if pr and pr.get('reviewDecision') in ('CHANGES_REQUESTED', 'REVIEW_REQUIRED'):
+        return f"PR #{pr['number']}: {pr['reviewDecision'].lower().replace('_', ' ')}"
+    if pr and (pr['isDraft'] or not pr_note(pr).endswith(('checks pass', 'no checks'))):
         return pr_note(pr)
     if UNFINISHED.search(row['subject']):
         return f"last commit says \"{row['subject'][:50]}\""
@@ -127,10 +138,15 @@ def sensitive(base: str, places: list[tuple[Path, str]]) -> dict:
     """Changed product files that touch money or signup, across everything unreleased."""
     hits: dict[str, set] = {'money': set(), 'entry': set(), 'web': set()}
     for cwd, tip in places:
-        name = ''
-        for line in (ask(['git', 'diff', '-U0', '--no-color', '--no-ext-diff', f'{base}...{tip}' if tip else 'HEAD'], cwd) or '').splitlines():
-            if line.startswith('+++ '):
-                name = line[6:]
+        name = old_name = ''
+        diff = ask(['git', 'diff', '-U0', '--no-color', '--no-ext-diff', f'{base}...{tip}' if tip else 'HEAD'], cwd)
+        if diff is None:
+            raise Blocked(f'cannot inspect release changes in {cwd}')
+        for line in diff.splitlines():
+            if line.startswith('--- a/'):
+                old_name = line[6:]
+            elif line.startswith('+++ '):
+                name = old_name if line == '+++ /dev/null' else line[6:]
                 if not CODE.search(name) or NOT_PRODUCT.search(name):
                     name = ''
                 elif WEB.search(name):
@@ -160,17 +176,17 @@ def brief(names, limit=5) -> str:
     return ', '.join(names[:limit]) + (f' and {len(names) - limit} more' if len(names) > limit else '')
 
 
-def look(repo: Path, quick=False) -> dict:
+def look(repo: Path, quick=False, *, cleaning=False) -> dict:
     """Everything the plan, the project list and the clean-up need to know. Changes nothing."""
     profile = load_profile(repo)
     remote, main = destination(repo, profile)
     with ThreadPoolExecutor(8) as pool:
         fetch = pool.submit(ask, ['git', 'fetch', '--quiet', '--prune', remote], repo)
-        asked = [] if quick else [pool.submit(pull_requests, repo, s) for s in ('open', 'merged')]
+        opened_prs = None if quick or cleaning else pool.submit(pull_requests, repo, 'open')
         trees = list(pool.map(edits, checkouts(repo)))
-        fetched = fetch.result() is not None
-        base = f'refs/remotes/{remote}/{main}'
-        tip = git(repo, 'rev-parse', base)
+        if fetch.result() is None:
+            raise Blocked(f'cannot fetch {remote}; local branches may be stale')
+        base = git(repo, 'rev-parse', f'refs/remotes/{remote}/{main}')
         refs: dict[str, dict] = {}
         for line in git(repo, 'for-each-ref', '--no-merged', base, '--format=%(objectname)%09%(committerdate:unix)%09%(refname)%09%(subject)',
                         'refs/heads', f'refs/remotes/{remote}').splitlines():
@@ -183,12 +199,20 @@ def look(repo: Path, quick=False) -> dict:
             if not tree['branch'] and tree['head'] not in refs and ask(['git', 'merge-base', '--is-ancestor', tree['head'], base], repo) is None:
                 when, subject = git(repo, 'log', '-1', '--format=%ct%x09%s', tree['head']).split('\t', 1)
                 refs[tree['head']] = {'names': [f"detached at {tree['path']}"], 'local': [], 'when': int(when), 'subject': subject}
-        if quick and refs:
-            asked = [pool.submit(pull_requests, repo, s) for s in ('open', 'merged')]
-        opened, merged = [f.result() for f in asked] or [[], []]
+        if quick and refs and not cleaning:
+            opened_prs = pool.submit(pull_requests, repo, 'open')
+        merged_prs = pool.submit(pull_requests, repo, 'merged') if refs and not cleaning else None
+        opened = opened_prs.result() if opened_prs else []
+        merged = merged_prs.result() if merged_prs else []
         prs, done = {p['headRefOid']: p for p in opened}, {p['headRefOid'] for p in merged}
         states = dict(zip(refs, pool.map(lambda s: 'landed' if s in done else merged_already(repo, base, s), refs)))
-    merged_names = git(repo, 'for-each-ref', '--merged', base, '--format=%(refname:short)', 'refs/heads').splitlines()
+    merged_refs = git(repo, 'for-each-ref', '--merged', base, '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads')
+    landed = {name: sha for sha in refs if states[sha] == 'landed' for name in refs[sha]['local']}
+    for line in merged_refs.splitlines():
+        sha, name = line.split(' ', 1)
+        landed[name] = sha
+    if cleaning:
+        return {'main': main, 'landed': landed, 'trees': trees}
     bots = [p for p in prs.values() if re.match(r'(dependabot|renovate)/', p['headRefName'])]
     skip, now, ready, waiting = {p['headRefOid'] for p in bots}, time.time(), [], []
     for sha in sorted((s for s in refs if states[s] != 'landed' and s not in skip), key=lambda s: -refs[s]['when']):
@@ -198,11 +222,12 @@ def look(repo: Path, quick=False) -> dict:
                    why=why_wait(row, states[sha], pr, tree, now, main))
         (waiting if row['why'] else ready).append(row)
     old = Journal(repo).read()
-    released = (old.get('landed') if old.get('phase') != 'undone' else old.get('previous')) or old.get('validated_sha') or ''
+    released = (old.get('landed') or old.get('validated_sha')) if old.get('phase') == 'complete' else old.get('previous')
+    released = released or ''
     known = bool(released) and ask(['git', 'merge-base', '--is-ancestor', released, base], repo) is not None
-    return {'repo': repo, 'profile': profile, 'remote': remote, 'main': main, 'base': base, 'tip': tip, 'fetched': fetched, 'now': now,
+    return {'repo': repo, 'profile': profile, 'remote': remote, 'main': main, 'base': base, 'tip': base, 'now': now,
             'trees': trees, 'ready': ready, 'waiting': waiting, 'strangers': [p for s, p in prs.items() if s not in skip], 'bots': bots,
-            'landed': [n for s in refs if states[s] == 'landed' for n in refs[s]['local']] + merged_names,
+            'landed': landed,
             'old': old, 'released': released, 'known': known,
             'unreleased': int(git(repo, 'rev-list', '--count', f'{released}..{base}')) if known else None,
             'steps': ([profile['deploy']] if profile and profile['deploy']['mode'] != 'none' else []) + profile.get('publish', []),
@@ -216,12 +241,10 @@ def step_names(rows: list[dict]) -> list[str]:
 def plan(repo: Path) -> list[str]:
     s = look(repo)
     old, base, now, steps = s['old'], s['base'], s['now'], s['steps']
-    lines = [f"{repo.name}: {s['remote']}/{s['main']} {s['tip'][:8]}" + ('' if s['fetched'] else ' (FETCH FAILED, may be stale)'), 'READY TO LAND']
+    lines = [f"{repo.name}: {s['remote']}/{s['main']} {s['tip'][:8]}", 'READY TO LAND']
     for row in s['ready']:
         lines.append(f"  {' = '.join(dict.fromkeys(row['names']))} {row['sha'][:8]}: {row['count']} commit(s), {ago(now - row['when'])}"
                      + (f", {pr_note(row['pr'])}" if row['pr'] else ''))
-    for pr in s['strangers']:
-        lines.append(f"  {pr['headRefName']} {pr['headRefOid'][:8]}: {pr_note(pr)} (from another repository or not fetched)")
     if len(lines) == 2:
         lines.append('  nothing')
     if s['edited']:
@@ -230,11 +253,12 @@ def plan(repo: Path) -> list[str]:
             note = f"; leave out {brief(tree['secret'])}" if tree['secret'] else ''
             lines.append(f"  {len(tree['files'])} uncommitted file(s), {tree['branch'] or 'detached ' + tree['head'][:8]}, "
                          f"{tree['path']}, edited {ago(now - tree['touched']) if tree['touched'] else 'unknown'}{note}")
-    if s['waiting'] or s['bots']:
+    if s['waiting'] or s['bots'] or s['strangers']:
         lines.append('LEAVE BEHIND, and say so')
         lines += [f"  {row['names'][0]}: {row['why']}, {ago(now - row['when'])}" for row in s['waiting'][:12]]
         if len(s['waiting']) > 12:
             lines.append(f"  and {len(s['waiting']) - 12} more")
+        lines += [f"  {pr['headRefName']} {pr['headRefOid'][:8]}: {pr_note(pr)} (unfetched or fork)" for pr in s['strangers']]
         if s['bots']:
             lines.append('  dependency bumps: ' + ', '.join(f"#{p['number']}" for p in s['bots']))
 
@@ -243,19 +267,24 @@ def plan(repo: Path) -> list[str]:
              if not re.search(r'(^|/)(_archive|node_modules|tests?)/', n)]
     released, known, unreleased = s['released'], s['known'], s['unreleased']
     if steps:
-        now_rows, later = [r for r in steps if not is_store(r)], [r for r in steps if is_store(r)]
+        later = [r for r in s['profile']['publish'] if is_store(r)]
+        now_rows = [r for r in steps if r not in later]
         lines.append('  ship.toml: ' + (' -> '.join(step_names(now_rows)) or 'nothing before the stores'))
         if later:
             lines.append('  only on "submit it": ' + ', '.join(step_names(later)))
         lines.append(f"  {unreleased} commit(s) landed since the last release {released[:8]}" if known else '  no earlier release recorded')
     else:
         lines.append('  no ship.toml. If this project deploys or publishes, add one (references/profile.md)' if found else '  source only: landing is the release')
+    if any('upload-production' in r['argv'] for r in steps) and not any('upload-internal' in r['argv'] for r in steps):
+        lines.append('  Google Play internal missing from ship.toml; check the tested bundle (references/native.md)')
     if s['profile'].get('external_targets'):
         lines.append('  by hand, outside ship.toml: ' + ', '.join(s['profile']['external_targets']))
     if found:
         lines.append('  targets in the repo, check each is covered: ' + brief(found, 8))
     stuck = [f"{k} {'unconfirmed' if v.get('status') == 'uncertain' else 'done, not verified'}"
              for k, v in old.get('operations', {}).items() if not v.get('verified')]
+    if old.get('phase') == 'complete' and old.get('waiting'):
+        lines.append('  waiting for submission: ' + ', '.join(old['waiting']))
     if old and old.get('phase') != 'complete':
         what = 'UNDONE' if old.get('phase') == 'undone' else 'STOPPED'
         lines.append(f"  {what} release of {old.get('landed', '?')[:8]}: {', '.join(stuck) or 'no step started'}. {old.get('blocker', '')}".rstrip())
@@ -273,12 +302,16 @@ def plan(repo: Path) -> list[str]:
     if needs:
         lines += ['BEFORE RELEASE', *('  ' + n for n in needs)]
 
-    if s['ready'] or s['strangers'] or s['edited']:
-        step = 'land it with `ci ship`' + (', then ship.py --landed' if steps else '')
-    elif stuck and old.get('phase') not in ('complete', 'undone') and not unreleased:
-        step = 'ship.py --resume'
+    if s['landed'].keys() - {s['main'], s['trees'][0]['branch']}:
+        lines.append('AFTER RELEASE: ship.py --clean')
+    if old.get('phase') == 'undone' and old.get('landed') == s['tip']:
+        step = 'land a fix first; this release was undone'
+    elif old.get('phase') in ('validating', 'releasing') and old.get('landed') == s['tip']:
+        step = 'submission in progress; resume only for a submit request' if old.get('submitting') else 'ship.py --resume'
+    elif s['ready'] or any(t['files'] for t in s['edited']):
+        step = 'land it with ' + ('ship.py --land' if steps else 'ci ship') + ', then ship.py --clean'
     elif steps and unreleased != 0:
-        step = 'ship.py --landed'
+        step = 'ship.py --landed ' + s['tip']
     else:
         step = 'nothing to ship' + (f"; {released[:8]} is the last release" if known else '')
     return [*lines, 'NEXT: ' + step]
@@ -287,23 +320,32 @@ def plan(repo: Path) -> list[str]:
 def everything(root: Path) -> list[str]:
     """One line for each of Cohen's projects that has something to ship."""
     owner = (ask(['gh', 'api', 'user', '--jq', '.login'], root) or '').strip().lower()
-    repos = [d.parent for d in sorted(root.glob('*/.git')) if d.is_dir()
-             and re.search(rf'[:/]{re.escape(owner)}/', (ask(['git', 'remote', 'get-url', 'origin'], d.parent) or '').lower())]
+    if not owner:
+        raise Blocked('cannot identify the GitHub account')
+    repos = [d.parent for d in sorted(root.glob('*/.git')) if d.is_dir()]
 
     def line(repo: Path) -> tuple[int, str]:
+        origin = ask(['git', 'remote', 'get-url', 'origin'], repo) or ''
+        if not re.search(rf'[:/]{re.escape(owner)}/', origin.lower()):
+            return -1, ''
         try:
             s = look(repo, quick=True)
         except (Blocked, OSError, ValueError, subprocess.SubprocessError) as exc:
             return 2, f'  {repo.name}: could not check ({exc})'
         out, left = [], []
-        if s['ready'] or s['strangers']:
-            names = [r['names'][0] for r in s['ready']] + [p['headRefName'] for p in s['strangers']]
+        if s['ready']:
+            names = [r['names'][0] for r in s['ready']]
             out.append(f'land {brief(names, 3)}')
-        if s['steps'] and s['unreleased']:
+        left += [f"#{p['number']} (unfetched or fork)" for p in s['strangers']]
+        if s['steps'] and not s['old']:
+            left.append('no release record; check what is live')
+        if s['steps'] and s['unreleased'] and s['old'].get('phase') == 'complete':
             subject = git(repo, 'log', '-1', '--format=%s', s['base'])
             out.append(f"release {s['unreleased']} landed commit(s), last \"{subject[:50]}\"")
-        if s['old'] and s['old'].get('phase') not in ('complete', None) and s['steps']:
-            out.append(f"finish the {'undone' if s['old']['phase'] == 'undone' else 'stopped'} release of {s['old'].get('landed', '?')[:8]}")
+        if s['old'].get('phase') == 'undone':
+            (left if s['tip'] == s['old'].get('landed') else out).append('release undone; check for a fix')
+        elif s['old'].get('phase') not in ('complete', None) and s['steps']:
+            out.append(f"finish the stopped release of {s['old'].get('landed', '?')[:8]}")
         if count := sum(len(t['files']) for t in s['edited']):
             left.append(f'{count} unsaved file(s)')
         left += [f"{r['names'][0]} ({r['why']})" for r in s['waiting'][:2]]
@@ -322,10 +364,10 @@ def everything(root: Path) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--landed', metavar='SHA', nargs='?', const='', help='release this landed commit (default: remote main)')
-    for name in ('resume', 'submit', 'undo', 'clean', 'everything'):
+    for name in ('land', 'resume', 'submit', 'undo', 'clean', 'everything'):
         mode.add_argument('--' + name, action='store_true')
     parser.add_argument('--supersede', action='store_true',
                         help='run the unconfirmed step again: the provider shows it never went out')
@@ -333,7 +375,7 @@ def main() -> int:
     parser.add_argument('--all', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--plan-only', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    releasing = args.resume or args.submit or args.landed is not None
+    releasing = args.land or args.resume or args.submit or args.landed is not None
     if args.supersede and args.landed is None:
         parser.error('--supersede goes with --landed')
     if args.plan_only and (releasing or args.undo or args.clean):
@@ -350,7 +392,7 @@ def main() -> int:
             raise Blocked('not in a Git repository')
         repo = Path(top.strip())
         if releasing:
-            return release(repo, args.landed or '', args.resume, args.supersede, say, args.submit)
+            return release(repo, args.landed or '', args.resume, args.supersede, say, args.submit, land=args.land)
         if args.undo:
             with locked(repo):
                 journal = Journal(repo)
@@ -358,7 +400,11 @@ def main() -> int:
                 undo_site(journal, say)
             return 0
         if args.clean:
-            s = look(repo)
+            # No other local branch, no possible cleanup. Avoid a fetch and a system-wide lsof.
+            if git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads') == 'refs/heads/main':
+                say('  nothing to remove')
+                return 0
+            s = look(repo, cleaning=True)
             if not clean_up(s['trees'][0]['path'], s['main'], s['landed'], s['trees'], say):
                 say('  nothing to remove')
             return 0

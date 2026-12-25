@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from ship_state import git, is_secret, state_dir
+from ship_state import Blocked, git, is_secret, state_dir
 
 IDLE = 86400  # a work folder used in the last day may belong to a running agent
 REBUILDS = re.compile(r'(^|/)(node_modules|dist|build|target|out|\.build|DerivedData|coverage|__pycache__|\.venv|\.astro|\.next|'
@@ -17,6 +17,8 @@ REBUILDS = re.compile(r'(^|/)(node_modules|dist|build|target|out|\.build|Derived
 def busy_folders() -> list[Path]:
     """Folders that a running program is working in."""
     result = subprocess.run(['lsof', '-w', '-a', '-d', 'cwd', '-Fn'], capture_output=True, text=True)
+    if result.returncode or not result.stdout:
+        raise Blocked('cannot tell which work folders are in use')
     return [Path(line[1:]) for line in result.stdout.splitlines() if line.startswith('n/')]
 
 
@@ -32,8 +34,11 @@ def keep_reason(tree: dict, repo: Path, busy: list[Path]) -> str:
     log = Path(git(path, 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD'))
     if log.exists() and time.time() - log.stat().st_mtime < IDLE:
         return 'used in the last day'
-    listing = subprocess.run(['git', '--no-optional-locks', '-C', str(path), 'status', '--porcelain', '--ignored', '-z'],
-                             capture_output=True, text=True, errors='replace').stdout.split('\0')
+    status = subprocess.run(['git', '--no-optional-locks', '-C', str(path), 'status', '--porcelain', '--ignored', '-z'],
+                             capture_output=True, text=True, errors='replace')
+    if status.returncode:
+        return 'cannot check ignored files'
+    listing = status.stdout.split('\0')
     for name in (entry[3:] for entry in listing if entry.startswith('!! ')):
         there, here = repo / name, path / name
         same = here.is_file() and there.is_file() and here.read_bytes() == there.read_bytes()
@@ -42,21 +47,27 @@ def keep_reason(tree: dict, repo: Path, busy: list[Path]) -> str:
     return ''
 
 
-def clean_up(repo: Path, main: str, landed: list[str], trees: list[dict], say, do=True) -> int:
+def clean_up(repo: Path, main: str, landed: dict[str, str], trees: list[dict], say, do=True) -> int:
     """`landed` are local branches already on main. Every removed branch's commit is written down first."""
-    busy, removed = busy_folders(), []
+    candidates = landed.keys() - {main, trees[0]['branch']}
+    if not candidates:
+        return 0
+    removed = []
     where = {t['branch']: t for t in trees if t['branch']}
-    for branch in sorted(set(landed) - {main}):
+    busy = busy_folders() if candidates & where.keys() else []
+    record_dir = state_dir(repo)
+    for branch in sorted(candidates):
         tree = where.get(branch)
-        if tree and tree is trees[0]:
-            continue
         if tree and not tree['missing'] and (why := keep_reason(tree, repo, busy)):
             say(f'  kept {branch}: {why} ({tree["path"]})')
             continue
         if do:
             sha = git(repo, 'rev-parse', 'refs/heads/' + branch)
-            state_dir(repo).mkdir(mode=0o700, exist_ok=True)
-            with (state_dir(repo) / 'removed-branches.txt').open('a') as record:
+            if sha != landed[branch] or (tree and tree['head'] != sha):
+                say(f'  kept {branch}: changed since inspection')
+                continue
+            record_dir.mkdir(mode=0o700, exist_ok=True)
+            with (record_dir / 'removed-branches.txt').open('a') as record:
                 record.write(f'{time.strftime("%Y-%m-%d")} {sha} {branch}\n')
             if tree:
                 gone = subprocess.run(['git', '-C', str(repo), 'worktree', *(('prune',) if tree['missing'] else ('remove', str(tree['path'])))],

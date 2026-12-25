@@ -17,6 +17,7 @@ import shutil
 import signal
 import subprocess
 import time
+import tomllib
 import urllib.error
 import urllib.request
 import uuid
@@ -58,11 +59,17 @@ def execute(argv: list[str], cwd: Path, timeout: int, log: Path) -> str:
     return 'passed' if code == 0 else f'failed (exit {code})'
 
 
+class SetupError(Blocked):
+    """A local configuration error cannot improve while waiting for a provider."""
+
+
 def read_json(argv: list[str], cwd: Path, timeout=60):
     try:
         result = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                 timeout=timeout, env=ENV)
         if result.returncode:
+            if 'Missing PyJWT' in result.stderr or 'ModuleNotFoundError:' in result.stderr:
+                raise SetupError('missing Python dependency in the verifier environment')
             raise Blocked('its verify command failed')
         return json.loads(result.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -77,8 +84,8 @@ def substitute(argv: list[str], journal: Journal) -> list[str]:
     return argv
 
 
-def log_path(checkout: Path, journal: Journal, name: str) -> Path:
-    return state_dir(checkout) / 'logs' / f"{journal.data['run_id']}-{name}.log"
+def log_path(journal: Journal, name: str) -> Path:
+    return journal.path.parent / 'logs' / f"{journal.data['run_id']}-{name}.log"
 
 
 def artifact_digests(checkout: Path, names: list[str]) -> dict:
@@ -133,6 +140,8 @@ def settle(check, wait: float):
     while True:
         try:
             return check()
+        except SetupError:
+            raise
         except Blocked:
             if time.monotonic() + delay >= deadline:
                 raise
@@ -154,10 +163,15 @@ def confirmed(checkout: Path, row: dict, journal: Journal, name: str) -> dict:
     """What the provider says about this step, or Blocked when it does not show this commit."""
     label, flag = row.get('name', name), 'deployed' if name == 'deploy' else 'published'
     try:
-        evidence = read_json(substitute(row['verify'], journal), contained(checkout, row.get('cwd', '.')),
-                             min(300, row.get('timeout', 1800)))
+        argv = substitute(row['verify'], journal)
+        # Waive archives in the Studio checkout. Its ignored ASC environment lives there too.
+        if argv[:3] == ['python3', 'scripts/native_release.py', 'testflight']:
+            python = journal.path.parents[2] / '.venv-asc/bin/python'
+            if python.is_file():
+                argv[0] = str(python)
+        evidence = read_json(argv, contained(checkout, row.get('cwd', '.')), min(300, row.get('timeout', 1800)))
     except Blocked as exc:
-        raise Blocked(f'{label} is not confirmed: {exc}')
+        raise type(exc)(f'{label} is not confirmed: {exc}')
     if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get(flag) is not True:
         raise Blocked(f'{label} is not confirmed for this commit')
     return evidence
@@ -171,11 +185,11 @@ def run_step(checkout: Path, row: dict, journal: Journal, name: str, say):
     usual = journal.data.get('usual', {}).get(label)
     say(f'  {label}: started' + (f', usually {minutes(usual)}' if usual else ''))
     journal.intent(name)
-    log = log_path(checkout, journal, name)
+    log = log_path(journal, name)
     result = execute(substitute(row['argv'], journal), contained(checkout, row.get('cwd', '.')), row.get('timeout', 1800), log)
     if result != 'passed':
         try:
-            confirmed(checkout, row, journal, name)
+            return confirmed(checkout, row, journal, name)
         except Blocked:
             site = journal.data.get('site') or {}
             if name == 'deploy' and site.get('before') and live(site) == site['before']:
@@ -185,19 +199,19 @@ def run_step(checkout: Path, row: dict, journal: Journal, name: str, say):
     journal.done(name, seconds=round(time.monotonic() - started))
 
 
-def prove_step(checkout: Path, row: dict, journal: Journal, name: str, say, *, readonly=False):
+def prove_step(checkout: Path, row: dict, journal: Journal, name: str, say, *, readonly=False, evidence=None):
     """Wait until the provider shows this exact commit, then record what it shows."""
     label, started = row.get('name', name), time.monotonic()
     state = journal.data.get('operations', {}).get(name, {})
     fresh = not readonly and state.get('status') == 'done' and not state.get('verified')
-    evidence = settle(lambda: confirmed(checkout, row, journal, name), fresh)
+    evidence = evidence or settle(lambda: confirmed(checkout, row, journal, name), fresh)
     ids = {k: evidence[k] for k in IDENTITY if type(evidence.get(k)) in (str, int)}
     if state.get('verified') and any(ids.get(k) != state[k] for k in IDENTITY if k in state):
         raise Blocked(f'{label} now shows a different build than this release published')
     if isinstance(evidence.get('status'), str):
         ids['release_status'] = evidence['status']
     seconds = state.get('seconds', 0) + (round(time.monotonic() - started) if fresh else 0)
-    if not readonly:
+    if not readonly and (not state.get('verified') or any(state.get(k) != v for k, v in ids.items())):
         journal.done(name, sha=evidence['sha'], verified=True, seconds=seconds, **ids)
     detail = ' '.join(f'{k} {str(v)[:12]}' for k, v in ids.items() if k in ('version', 'build', 'release_status'))
     say(f'  {label}: confirmed {detail}'.rstrip() + (f' ({minutes(seconds)})' if fresh else ''))
@@ -225,10 +239,12 @@ def undo_site(journal: Journal, say) -> str:
 
 def check_pages(profile: dict, journal: Journal, say, readonly: bool):
     """Prove the live pages still work. If this release broke one, put the last good site back."""
-    if not readonly:
-        mark_live(journal)
     smoke = profile.get('smoke', [])
-    broken = pages(smoke, journal.data['sha'], 0 if readonly else PAGE_SECONDS)
+    with ThreadPoolExecutor(1) as pool:
+        marked = None if readonly else pool.submit(mark_live, journal)
+        broken = pages(smoke, journal.data['sha'], 0 if readonly else PAGE_SECONDS)
+        if marked:
+            marked.result()
     fresh = [p for p in broken if p not in journal.data.get('broken_before', [])]
     if fresh and not readonly:
         try:
@@ -244,13 +260,22 @@ def check_pages(profile: dict, journal: Journal, say, readonly: bool):
 
 def finish(checkout: Path, profile: dict, journal: Journal, say=print, *, readonly=False, submit=False):
     deploys = profile['deploy']['mode'] == 'command'
-    if not readonly and not journal.data.get('operations'):
-        journal.save(broken_before=pages([r for r in profile.get('smoke', []) if '{sha}' not in r.get('contains', '')], journal.data['sha'], 0))
-    if deploys and not (submit and journal.data['operations'].get('deploy', {}).get('verified')):
-        if not readonly:
-            run_step(checkout, profile['deploy'], journal, 'deploy', say)
-        prove_step(checkout, profile['deploy'], journal, 'deploy', say, readonly=readonly)
-        check_pages(profile, journal, say, readonly)
+    if deploys:
+        evidence = None if readonly or submit else run_step(checkout, profile['deploy'], journal, 'deploy', say)
+        prove_step(checkout, profile['deploy'], journal, 'deploy', say, readonly=readonly or submit, evidence=evidence)
+        check_pages(profile, journal, say, readonly or submit)
+    if submit and not readonly:
+        # Verify the tested identities again before the first public write.
+        with ThreadPoolExecutor(4) as pool:
+            checks = []
+            for number, row in enumerate(profile['publish']):
+                if not is_store(row):
+                    key = f'publish-{number}'
+                    if not journal.data['operations'].get(key, {}).get('verified'):
+                        raise Blocked('missing test receipt; ship to testers first')
+                    checks.append(pool.submit(prove_step, checkout, row, journal, key, say, readonly=True))
+            for check in checks:
+                check.result()
     problems, waiting = [], []
     with ThreadPoolExecutor(4) as pool:
         # Build one at a time, but do not sit idle while a store processes the previous one.
@@ -261,22 +286,21 @@ def finish(checkout: Path, profile: dict, journal: Journal, say=print, *, readon
             if is_store(row) and not submit and not state:
                 waiting.append(row.get('name', row['argv'][0]))
                 continue
-            if submit and state.get('verified'):
+            if submit and (not is_store(row) or state.get('verified')):
                 continue
             try:
-                if not readonly:
-                    run_step(checkout, row, journal, name, say)
+                evidence = None if readonly else run_step(checkout, row, journal, name, say)
             except Blocked as exc:
                 say(f'  {exc}')
                 problems.append(str(exc))
                 continue
-            proofs.append(pool.submit(prove_step, checkout, row, journal, name, say, readonly=readonly))
+            proofs.append(pool.submit(prove_step, checkout, row, journal, name, say, readonly=readonly, evidence=evidence))
         for proof in proofs:
             try:
                 proof.result()
             except Blocked as exc:
                 problems.append(str(exc))
-    if not readonly:
+    if not readonly and journal.data.get('waiting') != waiting:
         journal.save(waiting=waiting)
     if not deploys and not submit and any(v.get('verified') for v in journal.data.get('operations', {}).values()):
         check_pages(profile, journal, say, readonly)
@@ -296,7 +320,8 @@ def summary(profile: dict, journal: Journal) -> list[str]:
     for name, state in journal.data.get('operations', {}).items():
         row = named.get(name, {})
         label = row.get('name', name)
-        kind = 'TEST BUILD' if re.search(r'testflight|internal', label + ' '.join(row.get('argv', [])), re.I) else 'LIVE'
+        test = re.search(r'testflight|internal', label + ' '.join(row.get('argv', [])), re.I)
+        kind = 'SUBMITTED' if name != 'deploy' and row and is_store(row) else 'TEST BUILD' if test else 'LIVE'
         build = f" {state.get('version', '')} ({state['build']})" if state.get('build') else ''
         lines.append(f'  {kind:<10} {label}{build}')
     return lines + [f'  WAITING    {w}: say "submit it"' for w in journal.data.get('waiting', [])]
@@ -305,9 +330,10 @@ def summary(profile: dict, journal: Journal) -> list[str]:
 def reusable(repo: Path, sha: str, argv: list[str]) -> bool:
     """`ci ship` already ran these checks on this exact tree and kept a receipt."""
     if argv == ['just', 'check']:
-        # `ci check` runs the stages in ci.toml, or `just check` when it lists none.
+        # Only unconditional stages count. Task definitions and scoped checks can be skipped.
         config = subprocess.run(['git', '-C', str(repo), 'show', f'{sha}:ci.toml'], capture_output=True, text=True)
-        if '[[stages]]' in config.stdout and not re.search(r'''^cmd\s*=\s*["']just check["']''', config.stdout, re.M):
+        stages = tomllib.loads(config.stdout).get('stages', [])
+        if stages and not any(s.get('cmd') == 'just check' and set(s) == {'cmd', 'name'} for s in stages):
             return False
     elif argv != ['ci', 'check']:
         return False
@@ -321,28 +347,53 @@ def clean(checkout: Path, sha: str) -> bool:
     return git(checkout, 'rev-parse', 'HEAD') == sha and not git(checkout, 'status', '--porcelain', '--untracked-files=no')
 
 
+def batches(checkout: Path, checks: list[dict]):
+    """Only overlap adjacent commands this repo's CI already runs in parallel, without a lock."""
+    config = checkout / 'ci.toml'
+    stages = tomllib.loads(config.read_text()).get('stages', []) if len(checks) > 1 and config.is_file() else []
+    parallel = {s['cmd'] for s in stages if set(s) == {'name', 'cmd'}}
+    batch = []
+    for row in checks:
+        if row['cwd'] == '.' and shlex.join(row['argv']) in parallel and row not in batch:
+            batch.append(row)
+        else:
+            if batch:
+                yield batch
+                batch = []
+            yield [row]
+    if batch:
+        yield batch
+
+
 def validate(repo: Path, profile: dict, journal: Journal, say) -> Path:
     """Run the profile's checks in a clean checkout of the landed commit."""
     sha = journal.data['sha']
-    checkout = state_dir(repo) / f"validate-{journal.data['run_id']}-{sha[:12]}"
+    checkout = journal.path.parent / f"validate-{journal.data['run_id']}-{sha[:12]}"
     git(repo, 'worktree', 'add', '--detach', str(checkout), sha)
     journal.save(validation_checkout=str(checkout))
     # Later steps use what the checks build, so only a check that builds nothing can be skipped.
     skip = not profile['artifacts'] and not profile['prepare']
-    for phase in ('prepare', 'checks'):
-        results = []
-        for row in profile[phase]:
-            command, started = shlex.join(row['argv']), time.monotonic()
-            if phase == 'checks' and skip and row['cwd'] == '.' and reusable(repo, sha, row['argv']):
-                result, note = 'passed', 'already passed when it landed'
-            else:
-                result = execute(row['argv'], contained(checkout, row['cwd']), row['timeout'], log_path(repo, journal, phase))
-                note = f'{time.monotonic() - started:.0f} s'
-            results.append({'command': command, 'status': result, 'note': note})
-            journal.save(**{phase: results})
-            if result != 'passed':
-                raise Blocked(f'{command} {result}. Nothing was released. Log: {log_path(repo, journal, phase)}')
-            say(f'  {command}: passed ({note})')
+    def check(row):
+        command, started = shlex.join(row['argv']), time.monotonic()
+        if phase == 'checks' and skip and row['cwd'] == '.' and reusable(repo, sha, row['argv']):
+            result, note = 'passed', 'already passed when it landed'
+        else:
+            result = execute(row['argv'], contained(checkout, row['cwd']), row['timeout'], log_path(journal, phase))
+            note = f'{time.monotonic() - started:.1f} s'
+        return {'command': command, 'status': result, 'note': note}
+
+    with ThreadPoolExecutor(4) as pool:
+        for phase in ('prepare', 'checks'):
+            results = []
+            groups = batches(checkout, profile[phase]) if phase == 'checks' else ([r] for r in profile[phase])
+            for group in groups:
+                completed = list(pool.map(check, group)) if len(group) > 1 else [check(group[0])]
+                results.extend(completed)
+                journal.save(**{phase: results})
+                for item in completed:
+                    if item['status'] != 'passed':
+                        raise Blocked(f"{item['command']} {item['status']}. Nothing was released. Log: {log_path(journal, phase)}")
+                    say(f"  {item['command']}: passed ({item['note']})")
     if not clean(checkout, sha):
         raise Blocked('the checks changed committed files; fix the generator and land again')
     for name in profile['artifacts']:
@@ -351,9 +402,9 @@ def validate(repo: Path, profile: dict, journal: Journal, say) -> Path:
         config = next((['--config', str(p)] for p in (checkout / '.gitleaks.toml', Path.home() / '.config/gitleaks/config.toml')
                        if p.is_file()), [])
         scan = execute(['gitleaks', 'dir', *config, str(checkout / name), '--redact', '--no-banner'], checkout, 300,
-                       log_path(repo, journal, 'scan'))
+                       log_path(journal, 'scan'))
         if scan != 'passed':
-            raise Blocked(f'the secret scan of {name} {scan}. Log: {log_path(repo, journal, "scan")}')
+            raise Blocked(f'the secret scan of {name} {scan}. Log: {log_path(journal, "scan")}')
     journal.save(artifacts=artifact_digests(checkout, profile['artifacts']), validated_sha=sha)
     return checkout
 
@@ -363,21 +414,24 @@ def destination(repo: Path, profile: dict) -> tuple[str, str]:
     remote = profile.get('remote') or ('origin' if 'origin' in remotes else remotes[0] if len(remotes) == 1 else '')
     if not remote:
         raise Blocked('no clear remote; set `remote` in ship.toml')
+    if profile.get('main'):
+        return remote, profile['main']
     head = subprocess.run(['git', '-C', str(repo), 'symbolic-ref', '--short', f'refs/remotes/{remote}/HEAD'],
                           capture_output=True, text=True).stdout.strip()
-    return remote, profile.get('main') or head.removeprefix(remote + '/') or 'main'
+    return remote, head.removeprefix(remote + '/') or 'main'
 
 
 def remote_tip(repo: Path, remote: str, main: str) -> str:
-    try:
-        result = subprocess.run(['git', '-C', str(repo), 'ls-remote', '--exit-code', remote, f'refs/heads/{main}'],
-                                capture_output=True, text=True, timeout=60, env=ENV)
-    except (OSError, subprocess.TimeoutExpired):
-        raise Blocked(f'cannot read {remote}/{main}')
-    fields = result.stdout.split()
-    if result.returncode or len(fields) != 2:
-        raise Blocked(f'cannot read {remote}/{main}')
-    return fields[0]
+    """One fetch both proves the remote tip and brings its objects here. Never trust stale refs."""
+    ref = f'refs/remotes/{remote}/{main}'
+    result = subprocess.run(['git', '-C', str(repo), 'fetch', '--porcelain', '--verbose', '--no-tags',
+                             '--no-write-fetch-head', remote, f'refs/heads/{main}:{ref}'],
+                            capture_output=True, text=True, timeout=120, env=ENV)
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if not result.returncode and len(fields) == 4 and fields[-1] == ref and re.fullmatch('[a-f0-9]{40}', fields[2]):
+            return fields[2]
+    raise Blocked(f'cannot fetch {remote}/{main}')
 
 
 def prune(repo: Path, keep: str) -> list[str]:
@@ -407,38 +461,36 @@ def carry_back(repo: Path, run_id: str) -> list[str]:
 
 def drop_unconfirmed(repo: Path, profile: dict, journal: Journal):
     """The provider shows these steps never went out, so let them run again in this same release."""
-    checkout = Path(journal.data['validation_checkout'])
-    for name, state in list(journal.data.get('operations', {}).items()):
-        if not state.get('verified'):
-            journal.forget(name)
+    missing = [k for k, v in journal.data['operations'].items() if not v.get('verified')]
+    if len(missing) != 1:
+        raise Blocked('need exactly one unconfirmed operation; reconcile with --resume first')
+    journal.forget(missing[0])
     mac = state_dir(repo) / ('validate-mac-' + journal.data['run_id'])
     if mac.is_dir() and not any('ship_mac.py' in ' '.join(r['argv']) and f'publish-{n}' in journal.data['operations']
                                 for n, r in enumerate(profile['publish'])):
         subprocess.run(['git', '-C', str(repo), 'worktree', 'remove', '--force', str(mac)], capture_output=True)
-    if checkout.is_dir():
-        git(checkout, 'reset', '--quiet', '--hard', journal.data['sha'])
 
 
 def start(repo: Path, journal: Journal, profile: dict, sha: str, supersede: bool) -> Path | None:
     """The checkout of the release to continue, or None for a new one. A newer commit replaces a stopped release."""
     old = journal.data
     same = old.get('landed') == sha or old.get('validated_sha') == sha
-    if not same or not (old.get('operations') or old.get('phase') == 'complete'):
-        return None
-    if old.get('phase') == 'undone' and not supersede:
+    if old.get('phase') == 'undone' and same:
         raise Blocked('this commit broke the live site and was undone; land a fix first')
+    if not same or not (old.get('operations') or old.get('phase') == 'complete'):
+        if supersede:
+            raise Blocked('no unconfirmed operation for this commit')
+        return None
     if old['profile_digest'] != profile['digest']:
         raise Blocked('the release profile changed since this commit was released; land a new commit')
-    if supersede and old.get('phase') == 'undone':
-        return None
     checkout = Path(old['validation_checkout'])
-    if not checkout.is_dir() and not profile['artifacts']:
+    if not checkout.is_dir() and not profile['artifacts'] and not profile['prepare']:
         git(repo, 'worktree', 'prune')
         git(repo, 'worktree', 'add', '--detach', str(checkout), sha)
-    if supersede:
-        drop_unconfirmed(repo, profile, journal)
     if not checkout.is_dir() or not clean(checkout, sha) or artifact_digests(checkout, profile['artifacts']) != old['artifacts']:
         raise Blocked('the checked files of this release changed; land a new commit')
+    if supersede:
+        drop_unconfirmed(repo, profile, journal)
     return checkout
 
 
@@ -465,13 +517,34 @@ def slot(say):
             handle.close()
 
 
-def release(repo: Path, sha='', resume=False, supersede=False, say=print, submit=False) -> int:
+def land_checked(repo: Path, say) -> str:
+    """ci ship exits zero even for merge-pending. Its commit_sha is the PR head, not the squash."""
+    say('Checking and landing with ci ship')
+    result = subprocess.run(['ci', 'ship', '--json'], cwd=repo, text=True, stdout=subprocess.PIPE, env=ENV)
+    if result.returncode:
+        raise Blocked('ci ship failed; inspect CI and the PR before retrying')
+    try:
+        report = json.loads(result.stdout)
+    except ValueError:
+        raise Blocked('unreadable ci ship result; check the PR before retrying')
+    if not isinstance(report, dict) or report.get('action') != 'merged' or report.get('dry_run') is not False:
+        raise Blocked('merge not confirmed; check the PR before releasing')
+    checked = report.get('commit_sha')
+    if not isinstance(checked, str) or not re.fullmatch('[a-f0-9]{40}', checked):
+        raise Blocked('ci ship did not identify the checked commit')
+    say(f"Merged PR #{report.get('pr_number')} (checked {checked[:8]})")
+    return checked
+
+
+def release(repo: Path, sha='', resume=False, supersede=False, say=print, submit=False, *, land=False) -> int:
     """Release the landed commit. 0 when done, 2 when targets outside the profile remain."""
-    with locked(repo), slot(say):
-        return release_locked(repo, sha, resume, supersede, say, submit)
+    with locked(repo):
+        checked = land_checked(repo, say) if land else ''
+        with slot(say):
+            return release_locked(repo, sha, resume, supersede, say, submit, checked)
 
 
-def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, submit: bool) -> int:
+def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, submit: bool, checked: str) -> int:
     journal = Journal(repo)
     old = journal.read()
     if resume:
@@ -479,19 +552,28 @@ def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, sub
             raise Blocked('no release to resume')
         sha = old['landed']
         submit = old.get('submitting', False)
-    elif submit and not sha and old.get('phase') == 'complete':
-        sha = old['landed']  # send the build that was tested, not whatever landed since
-    remote, main = destination(repo, load_profile(repo, sha) if sha else {})
+    elif submit:
+        if old.get('phase') != 'complete' or not old.get('landed'):
+            raise Blocked('no completed test release; ship to testers first (references/native.md)')
+        sha = old['landed']
+    requested = load_profile(repo, sha) if sha else {}
+    remote, main = destination(repo, requested)
     tip = remote_tip(repo, remote, main)
+    if checked and git(repo, 'rev-parse', f'{checked}^{{tree}}') != git(repo, 'rev-parse', f'{tip}^{{tree}}'):
+        raise Blocked('remote main differs from the tree ci ship checked; inspect the merge before releasing')
     sha = sha or tip
-    subprocess.run(['git', '-C', str(repo), 'fetch', '--quiet', remote, main], capture_output=True, timeout=120, env=ENV)
     # Main may move on while a release runs. The commit being finished is still landed.
     if sha != tip and not (sha == old.get('landed') and (resume or submit) and subprocess.run(
             ['git', '-C', str(repo), 'merge-base', '--is-ancestor', sha, tip], capture_output=True).returncode == 0):
         raise Blocked(f'{remote}/{main} is at {tip[:12]}, not {sha[:12]}; land the work with `ci ship` first')
-    profile = load_profile(repo, sha)
+    # A supplied SHA can arrive in this fetch. Never release it with a fallback private profile.
+    profile = load_profile(repo, sha) if not requested or (journal.path.parent / 'profile.toml').exists() else requested
     if not profile:
         raise Blocked('no ship.toml at that commit; see references/profile.md')
+    if old.get('submitting') and old.get('phase') != 'complete' and old.get('landed') == sha and not submit:
+        raise Blocked('store submission incomplete; inspect the provider and use --resume')
+    if profile.get('remote', remote) != remote or profile.get('main', main) != main:
+        raise Blocked('the landed profile names a different destination; check its remote and branch')
     if not profile['checks']:
         raise Blocked('ship.toml needs the project checks')
     if profile['deploy']['mode'] == 'none' and not profile['publish']:
@@ -502,6 +584,10 @@ def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, sub
     say(f'{repo.name} {sha[:8]}' + (': sending to the stores' if submit else ''))
     left = submit and any(is_store(r) and not journal.data.get('operations', {}).get(f'publish-{n}', {}).get('verified')
                           for n, r in enumerate(profile['publish']))
+    if left:
+        for n, row in enumerate(profile['publish']):
+            if row['argv'][1:3] == ['scripts/native_release.py', 'upload-production'] and f'publish-{n}' not in old['operations']:
+                raise Blocked('upload-production rebuilds the app; promote the tested Play version instead (references/native.md)')
     try:
         if checkout and old.get('phase') == 'complete' and not left:
             finish(checkout, profile, journal, say, readonly=True)
@@ -516,7 +602,11 @@ def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, sub
                              started_at=time.time())
                 checkout = validate(repo, profile, journal, say)
                 site = site_of(checkout, profile)
-                journal.save(site={**site, 'before': live(site)} if site else {})
+                smoke = [r for r in profile.get('smoke', []) if '{sha}' not in r.get('contains', '')]
+                with ThreadPoolExecutor(1) as pool:
+                    before = pool.submit(live, site)
+                    broken = pages(smoke, sha, 0)
+                    journal.save(site={**site, 'before': before.result()} if site else {}, broken_before=broken)
             journal.save(phase='releasing', blocker='', submitting=submit)
             finish(checkout, profile, journal, say, submit=submit)
             named = {'deploy': profile['deploy'], **{f'publish-{n}': r for n, r in enumerate(profile['publish'])}}

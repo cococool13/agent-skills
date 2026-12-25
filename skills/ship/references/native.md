@@ -27,3 +27,9 @@ Write notes from what changed since the last public version: what people can do 
 - Raise the version before landing. Cesura also needs its new site link; keep its earlier pins and downloads.
 - Spiral: after it goes live, run `node scripts/update-release-docs.mjs --version <version>`, then update the cask in `~/src/homebrew-spiral` from the verified digest and `ci ship` there. Windows is on hold.
 - Packaging edits build counters and update feeds in its own copy. Ship names those files; land them.
+
+## Waive
+
+Before releasing, the Studio checkout must be clean at the landed SHA. The TestFlight verifier uses its existing `.venv-asc/bin/python` from the isolated release checkout. If missing, use the project's ASC setup before retrying verification.
+
+A production row does not cover Play internal. When the plan flags it, check `python3 scripts/native_release.py play-internal <sha>` from Studio. If no matching receipt exists, establish whether that version code reached Play. Only for a confirmed new upload, run `python3 scripts/native_release.py upload-internal <sha>` there and verify the receipt. Never rebuild to promote a tested bundle. If the configured production command rebuilds it, promote the tested version directly through Play instead.
