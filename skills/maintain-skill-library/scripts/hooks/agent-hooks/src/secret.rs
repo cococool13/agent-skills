@@ -398,6 +398,15 @@ impl SearchPattern {
         self.0.as_ref().map(|(source, _)| source.clone()).unwrap_or_default()
     }
 
+    /// True when this is a readable file and the search prints nothing from it.
+    pub fn misses(&self, path: &Path) -> bool {
+        const MAX_BYTES: u64 = 4 * 1024 * 1024;
+        self.0.is_some()
+            && fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() < MAX_BYTES)
+            && fs::File::open(path).is_ok()
+            && !self.hits(path)
+    }
+
     /// True when the search would print something from this file. Its text is never shown.
     fn hits(&self, path: &Path) -> bool {
         const MAX_BYTES: u64 = 4 * 1024 * 1024;

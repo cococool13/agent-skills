@@ -12,8 +12,10 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::sync::LazyLock;
 
-const R_SECRET: &str = "This would show a secret file. Check that it exists, or its key names (jq keys, grep -c), without printing values.";
-const R_ENV: &str = "Do not print environment values, Keychain items or tokens.";
+const R_SECRET: &str = "This would show a secret file. Without values you can check that it exists (ls, test -f), count lines (grep -c), \
+     or list names (jq keys, or grep -oE '^[A-Z0-9_]+=' FILE).";
+const R_ENV: &str = "Do not print environment values, Keychain items or tokens. For names only: env | grep -oE '^[A-Z0-9_]+='. \
+     For one variable: [ -n \"$NAME\" ] && echo set.";
 const R_NESTED: &str = "This command is nested too deeply to check for secrets. Split it up.";
 const R_TRUNCATED: &str = "Tool input was truncated, so the guard cannot see the whole call.";
 
@@ -35,6 +37,10 @@ const PREFIX: &[&str] = &[
 const OPS: &[&str] = &[
     "&&", "||", ";;", "|&", "&>>", "&>", ">>", "<<<", "<<", ">&", "<&", ">|",
     ";", "&", "|", "(", ")", ">", "<", "\n",
+];
+const FILE_COMMANDS: &[&str] = &[
+    "cat", "head", "tail", "less", "more", "sed", "awk", "grep", "rg", "jq", "base64", "xxd", "strings", "od",
+    "cp", "mv", "scp", "rsync", "tee", "source", "bat", "openssl", "diff", "cmp", "dd", "gpg", "curl", "open",
 ];
 const REDIRS: &[&str] = &["&>>", "&>", ">>", "<<<", "<<", ">&", "<&", ">|", ">", "<"];
 const FILE_TOOLS: &[&str] = &[
@@ -66,6 +72,13 @@ static PUBLIC_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
 static HEREDOC: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(r"(?<!<)<<-?(?!<)\s*(['\x22]?)([A-Za-z_][\w-]*)\1").unwrap()
 });
+static GIT_COMMIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgit\b.*\bcommit\b").unwrap());
+/// `e.key`, `$0.key`, `this.env.NAME`: a property in code, not a file called `e.key`.
+static PROPERTY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w$.?!\[\]]+$").unwrap());
+static PROPERTY_MATCH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\w?\.(key|env(\.\w+)*)$").unwrap());
+/// `^[A-Z0-9_]+=`: with `grep -o`, prints variable names and never a value.
+static NAMES_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\^[A-Z0-9_]*(\[(A-Z|0-9|_)+\][+*]?)*=$").unwrap());
 static LIVE_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bsk_live_[0-9A-Za-z]").unwrap());
 static SHELL_FED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(sh|bash|zsh|dash|ksh|ssh|eval|source|xargs)\b").unwrap()
@@ -218,8 +231,8 @@ fn split_heredocs(cmd: &str) -> (String, String) {
         let tail = &line[full.end()..];
         if SHELL_FED.is_match(tail) || (SHELL_FED.is_match(head) && !FILE_WRITE.is_match(head)) {
             shell.extend(body);
-        } else if FILE_WRITE.is_match(head) {
-            continue;
+        } else if FILE_WRITE.is_match(head) || GIT_COMMIT.is_match(head) {
+            continue; // text for a file or a commit message
         } else {
             code.extend(body);
         }
@@ -601,6 +614,11 @@ fn scan_tokens(name: &str, args: &[String]) -> Vec<String> {
                     }
                 } else if a.starts_with("--regexp=") || a.starts_with("--expression=") {
                     pattern_given = true;
+                } else if matches!(name, "grep" | "egrep" | "fgrep" | "rg" | "sed")
+                    && !a.starts_with("--")
+                    && split_flag(name, a).1.strip_prefix('e').is_some_and(|value| !value.is_empty())
+                {
+                    pattern_given = true; // `-ePATTERN`
                 } else if a == "-i" && name == "sed" && i + 1 < args.len() && args[i + 1].is_empty()
                 {
                     i += 1;
@@ -640,6 +658,37 @@ fn scan_tokens(name: &str, args: &[String]) -> Vec<String> {
 }
 
 fn mentions_secret(text: &str) -> bool {
+    finds_secret(text, false)
+}
+
+/// Program text, where `event.key` and `this.env` are properties.
+fn code_mentions_secret(text: &str) -> bool {
+    finds_secret(text, true)
+}
+
+/// A file name in code is a string, so a quote follows it. Inside a longer string it can also
+/// follow a command or a flag, as in `"openssl rsa -in server.key -text"`.
+fn is_property(text: &str, found: &str, start: usize, end: usize) -> bool {
+    if !PROPERTY_MATCH.is_match(found) || !PROPERTY.is_match(&text[start..end]) {
+        return false;
+    }
+    if text[end..].starts_with(['\'', '"', '`']) {
+        return false;
+    }
+    let line = text[..start].rsplit('\n').next().unwrap_or("");
+    // `a.key < b.key` compares; `cmd < b.key` reads a file.
+    if line.trim_end().strip_suffix('<').is_some_and(|l| l.trim_end().ends_with(found.trim_start_matches(|c| c != '.'))) {
+        return true;
+    }
+    if !line.ends_with([' ', '\t']) {
+        return !line.ends_with('<');
+    }
+    let word = line.trim_end().rsplit([' ', '\t', '\'', '"', '`', '(', ';', '|', '&']).next().unwrap_or("");
+    let flag = word.len() > 1 && word.starts_with('-') && !word.starts_with("->");
+    !flag && word != "<" && !FILE_COMMANDS.contains(&word)
+}
+
+fn finds_secret(text: &str, code: bool) -> bool {
     if !has_secret_hint(text) {
         return false;
     }
@@ -665,9 +714,74 @@ fn mentions_secret(text: &str) -> bool {
             pos = m.end().max(pos + 1);
             continue;
         }
+        if code && is_property(text, m.as_str(), start, end) {
+            pos = m.end().max(pos + 1);
+            continue;
+        }
         return true;
     }
     false
+}
+
+/// `python3 -c CODE`, `node -e CODE`: the position of the program text.
+fn code_arg(name: &str, args: &[String]) -> Option<usize> {
+    let flags: &[&str] = match name {
+        _ if name.starts_with("python") => &["-c"],
+        "node" | "bun" | "deno" => &["-e", "-p", "-pe", "--eval", "--print"],
+        "perl" | "ruby" | "swift" => &["-e"],
+        _ => return None,
+    };
+    args.iter().position(|a| flags.contains(&a.as_str())).map(|i| i + 1).filter(|&i| i < args.len())
+}
+
+/// `grep -oE '^[A-Z0-9_]+='` prints names only.
+fn lists_names(args: &[String]) -> bool {
+    let mut only = false;
+    let mut pattern = None;
+    for a in args {
+        if a == "--only-matching" {
+            only = true;
+        } else if a.starts_with('-') {
+            if a.starts_with("--") || a.len() < 2 || !a[1..].chars().all(|c| "oEhHns".contains(c)) {
+                return false;
+            }
+            only |= a.contains('o');
+        } else if pattern.is_none() {
+            pattern = Some(a);
+        }
+    }
+    only && pattern.is_some_and(|p| NAMES_PATTERN.is_match(p))
+}
+
+/// `grep -c`, `-l`, `-q`: no line is printed. In `-ecret` the letters after `e` are the pattern.
+fn prints_no_lines(name: &str, flag: &str) -> bool {
+    if matches!(flag, "--count" | "--files-with-matches" | "--files-without-match" | "--quiet") {
+        return true;
+    }
+    let quiet = if name == "rg" { "clq" } else { "clLq" };
+    flag.starts_with('-') && !flag.starts_with("--") && split_flag(name, flag).0.contains(|c| quiet.contains(c))
+}
+
+/// `-necret` is `-n` and `-e cret`: the plain letters, then the one that takes a value and the value.
+fn split_flag<'a>(name: &str, flag: &'a str) -> (&'a str, &'a str) {
+    let takes_value = match name {
+        "rg" => "ABCEMTdefgjmrt",
+        "sed" => "efil",
+        _ => "ABCDdefm",
+    };
+    let letters = &flag[1..];
+    letters.split_at(letters.find(|c| takes_value.contains(c)).unwrap_or(letters.len()))
+}
+
+/// The next command in the pipe keeps only names or a count, so no value is printed.
+fn names_filter(next: Option<&(Vec<String>, bool)>) -> bool {
+    let Some((argv, false)) = next else { return false };
+    let Some(name) = argv.first().map(|a| cmd_name(a)) else { return false };
+    if !matches!(name.as_str(), "grep" | "egrep") {
+        return false;
+    }
+    let args = &argv[1..];
+    lists_names(args) || args.iter().any(|a| prints_no_lines(&name, a))
 }
 
 fn sensitive_file(token: &str, cwd: Option<&str>) -> bool {
@@ -702,14 +816,14 @@ fn inspector(name: &str, args: &[String], cwd: Option<&str>) -> bool {
     if name == "jq" {
         return !pos.is_empty() && matches!(pos[0].as_str(), "keys" | "keys[]" | "keys_unsorted");
     }
+    if name == "openssl" {
+        return pos.first().is_some_and(|s| s.as_str() == "x509"); // prints certificates, never a private key
+    }
+    if matches!(name, "grep" | "egrep") && lists_names(args) {
+        return true;
+    }
     if matches!(name, "grep" | "egrep" | "fgrep" | "rg") {
-        let short_chars = if name == "rg" { "clq" } else { "clLq" };
-        return flags.iter().any(|f| {
-            matches!(
-                f.as_str(),
-                "--count" | "--files-with-matches" | "--files-without-match" | "--quiet"
-            ) || (!f.starts_with("--") && f[1..].chars().any(|c| short_chars.contains(c)))
-        });
+        return flags.iter().any(|f| prints_no_lines(name, f));
     }
     if name == "cp" || name == "mv" {
         let keeps = name == "mv"
@@ -870,6 +984,14 @@ fn search_pattern(name: &str, args: &[String]) -> SearchPattern {
 // Only reuse successful walks within one parsed command. Never persist a verdict.
 type SafeScopes = HashSet<(String, String, bool, bool, Vec<String>, String)>;
 
+/// A named-file search whose text is not in the file prints nothing. Same rule as for folders.
+fn finds_nothing(name: &str, args: &[String], token: &str, cwd: Option<&str>) -> bool {
+    matches!(name, "grep" | "egrep" | "fgrep" | "rg")
+        && cwd.is_some()
+        && expand_path(token, cwd)
+            .is_some_and(|p| search_pattern(name, args).misses(Path::new(&p)))
+}
+
 fn path_read_verdict(
     name: &str, args: &[String], cwd: Option<&str>, whole_cmd: &str, safe: &mut SafeScopes,
 ) -> &'static str {
@@ -889,7 +1011,7 @@ fn path_read_verdict(
         .filter(|p| !p.starts_with('-'))
         .collect();
     for token in &paths {
-        if sensitive_file(token, cwd) {
+        if sensitive_file(token, cwd) && !finds_nothing(name, args, token, cwd) {
             return R_SECRET;
         }
     }
@@ -963,9 +1085,15 @@ fn secret_verdict(
     if !reason.is_empty() {
         return reason;
     }
+    let program = code_arg(name, args).map(|i| args[i].as_str());
+    if program.is_some_and(code_mentions_secret) {
+        return R_SECRET;
+    }
     let tokens = scan_tokens(name, args);
     if !(mentions_secret(argv0)
-        || tokens.iter().any(|t| mentions_secret(t)))
+        || tokens
+            .iter()
+            .any(|t| Some(t.as_str()) != program && mentions_secret(t) && !finds_nothing(name, args, t, cwd)))
     {
         return "";
     }
@@ -1127,7 +1255,9 @@ fn analyze(text: &str, cwd: Option<&str>, depth: usize, in_subst: bool, whole_cm
         if !sec_reason.is_empty() {
             v.add(Decision::Deny, sec_reason);
         }
-        if prints_secret(&name, args) {
+        let next = norm.get(idx + 1).filter(|_| segs[idx + 1].pipe == seg.pipe);
+        let whole_env = name == "env" || (name == "printenv" && args.is_empty());
+        if prints_secret(&name, args) && !(whole_env && names_filter(next)) {
             v.add(Decision::Deny, R_ENV);
         }
         for nested in nested_cmds(&name, args) {
@@ -1150,7 +1280,7 @@ fn decide(cmd: &str, cwd: &str) -> (Decision, &'static str) {
         }
     }
     let (shell, code) = split_heredocs(cmd);
-    if mentions_secret(&code) {
+    if code_mentions_secret(&code) {
         return (Decision::Deny, R_SECRET);
     }
     if LIVE_KEY.is_match(cmd) {
@@ -1197,7 +1327,7 @@ fn unescape_js(s: &str) -> String {
 }
 
 fn decide_code(code: &str, cwd: &str) -> (Decision, &'static str) {
-    if mentions_secret(code) {
+    if code_mentions_secret(code) {
         return (Decision::Deny, R_SECRET);
     }
     let mut v = Verdict::new();
