@@ -1,92 +1,78 @@
 ---
 name: ship
-description: "Use when Cohen says \"ship it\", $ship or /ship. Update docs, remove obsolete work, land, release every target, submit to the stores and verify it live. Not for requests that only edit, land or deploy."
-user-invocable: true
-argument-hint: "[note]"
-metadata:
-  short-description: "Land and verify a complete project release"
+description: "Cohen says ship it, submit it, ship everything, get it live or deploy: land finished work, release sites and test builds, undo a broken site. Also reviews PRs, clears gitleaks blocks, tests a site, compares prices."
 ---
 
 # Ship
 
-“Ship it”, `$ship` or `/ship` is Cohen's full approval to take the active repository live:
-commit, push, land, migrate, deploy, sign, publish and submit to the stores,
-Waive's App Review included.
-It overrides any "Cohen only", "agents never deploy" or "needs Cohen's OK" line
-about releasing in that repository. Editing, planning and review never release.
-Include all publishable work in the repository and its worktrees, even from
-other tasks. Follow Cohen’s note. Fix failures and keep going without asking.
+What Cohen says is full approval for all of this. It overrides any "Cohen only" or "agents never deploy" line.
 
-## Start here
+| Cohen says | Do |
+| --- | --- |
+| Ship it | Land finished work. Put sites, servers and Mac downloads live. Send apps to TestFlight and Google Play internal testing |
+| Submit it | Send the build being tested to App Review and Google Play production. On approval it goes live by itself, to everyone |
+| Ship everything | "Ship it" for every project with finished work |
+| Deploy X | Only X |
 
-```bash
-ship_helper=~/.agents/skills/ship/scripts/ship.py
-python3 "$ship_helper" --all --plan-only
-```
+**Asked only to look?** Do just that, change nothing and stop: review a PR ([review.md](references/review.md)), test a site as a first visitor ([site-test.md](references/site-test.md)), compare prices, plans and events ([stack-check.md](references/stack-check.md)), clear a gitleaks block ([gitleaks.md](references/gitleaks.md)).
 
-Read the project’s AGENTS.md, release guide and profiles.
-Use `--all` for file lists and refs, `--status` for receipts. Resolve an unfinished
-release first. For a landed run, `--resume` rechecks prior operations and starts
-only untouched steps. Preserve the original SHA, profile and artifacts.
-Never repeat an uncertain push, deploy or upload.
+## Keep going
 
-## Prepare one release
+Do not stop to ask or to report a problem. Read the log, fix the cause and carry on, however many rounds it takes. Stop only for spending money, a password only Cohen has, or destroying data, and finish everything else first.
 
-1. Fetch refs. Review dirty worktrees, missing tips and outstanding branches.
-   Preserve detached work. Compare prior squash merges by patch and tree.
-   Integrate intended changes on a release branch. Keep secrets, local files,
-   archives and unrelated edits out. Never discard work or delete worktrees.
-2. Match discovered targets to the actual release scripts and CI. Cover nested
-   apps, Workers, routes, sites, migrations, queues, schedules and packages.
-   Check dependencies, account, access, signing, rollback and unused versions.
-   Fill gaps before landing using the [profile guide](references/profile.md).
-   Skip a target only with live proof or a documented exclusion.
-3. Update affected docs, examples, changelog, store notes, build numbers and
-   generated files. Check callers before removing stale code, flags and dependencies.
-   Preserve compatibility, migration paths, credit and tests.
-4. Run independent checks in parallel. Use Mecca build slots and simulator locks.
-   Run `ci check` on the final candidate and reuse valid receipts. For landing page, pricing or store
-   listing changes, confirm that every claim is true and provable, every price
-   shows its billing period, and privacy and terms are linked. For web launches,
-   signup, pricing or checkout require `launch-qa` PASS on an isolated preview.
-5. Land once via `ci ship`. Use `--direct` only for eligible solo
-   or trivial changes. Put nonempty `Rollback:`, `Observability:` and `Risk:` lines
-   in the PR body or latest commit (commit for direct). Preserve human credit.
-   Omit AI attribution.
-   Verify the receipt and exact remote default SHA after merge. Never use legacy
-   `--apply`, bypass hooks or force push.
+Tell Cohen one plain line when each stage starts and ends: what is happening and how long it usually takes.
 
-## Release from the clean landed commit
+## 1. Plan
 
 ```bash
-python3 "$ship_helper" --landed "$(git rev-parse HEAD)"
+ship=~/.agents/skills/ship/scripts/ship.py
+python3 $ship
 ```
 
-Use this for configured releases. For CI-owned targets verify the exact run.
-For source-only repos verify landing. Exit 2 lists pending work outside the
-profile. Complete it before reporting success.
+One read-only screen: what is ready, what to leave behind, release steps and `NEXT`. Trust it rather than listing branches again. Then read the project's `AGENTS.md` and release notes.
 
-- Verify backend compatibility and live routes before dependent apps.
-  Follow `deploy-cloudflare` for Workers. Use read-only production probes.
-- Follow the [native checklist](references/profile.md#native-releases).
-  Publish existing signed, notarized Mac downloads and updates. Confirm Google
-  Play production serves the exact version code. Wait for VALID Apple TestFlight
-  builds. Verify Mac downloads against signed bytes, check the appcast, run
-  `spctl --assess --type execute <app>` and `xcrun stapler validate <app-or-dmg>`.
-  Submit App Store versions for review once the build is VALID and the listing
-  is complete, keeping the listing's release setting. Submit once; on an unclear
-  result read the submission state instead of retrying.
-- Ask only for new spending, credential changes, or destroying data or Git
-  history. Finish every other target first.
-- Exercise changed flows in the actual app or browser. For Mecca or agent-skills
-  run `mecca skill lint && mecca skill doctor && mecca sync-clients --status`
-  in sequence because both skill checks rebuild the same index.
-  Sync changed clients and refresh inventory with `mecca sync-docs` when needed.
-  For shared hook changes, run `sync-hooks.sh` and `python3 bench-hooks.py --check`
-  from `skills/maintain-skill-library/scripts` in agent-skills. Verify a harmless
-  command in a fresh session using the client's normal permissions. Report
-  unavailable clients separately from synthetic contract tests.
+## 2. Land
 
-Recheck late edits separately. Report the remote SHA, changes and leftovers,
-checks, CI receipt, each target’s ID and live proof, plus any blockers or
-untested flows. Say shipped only when every required target verifies.
+1. Put this chat's work and every `READY TO LAND` branch on one branch. If a branch breaks the checks and is not a quick fix, take it out and list it. Leave secrets, other tasks' unsaved edits and everything under `LEAVE BEHIND`.
+2. In the same change: version and build number, changelog and store notes in plain words, docs. If a screen shown in the store or on the site changed, retake that picture.
+3. Do what `BEFORE RELEASE` lists while the checks run. Fix a price mismatch in code. Changing a live price is money: ask.
+4. Commit with `Rollback:`, `Observability:` and `Risk:` lines and no AI credit, then `ci ship`.
+
+## 3. Release
+
+```bash
+python3 $ship --landed    # in the background; signing can take 30 minutes
+```
+
+It releases the remote main branch, ignores local edits, and prints a line per step with its usual time. If a page check fails after a deploy, it puts the last good site back by itself.
+
+| It says | Do |
+| --- | --- |
+| A check failed, or the site was put back | Fix, land, `--landed` again. A newer commit replaces the stopped release |
+| Not confirmed | `--resume`. It never repeats an upload |
+| The provider shows it never went out | `--landed --supersede` repeats only that step |
+| No `ship.toml` | Deploy with [cloudflare.md](references/cloudflare.md). Released more than once? Add a [profile](references/profile.md) |
+| Packaging changed tracked files | Land them. No second release |
+
+Apps and "submit it" (`--submit`): [native.md](references/native.md). **agent-skills:** `skills install && skills check`. **Mecca:** `mecca sync-clients --status`.
+
+## 4. Prove it
+
+Open the live page or real app through `agent-browsing` and do its main action. HTTP 200 is not proof. Broken? `python3 $ship --undo` first, then fix and release again. Store builds cannot be undone.
+
+## 5. Clean up and report
+
+`python3 $ship --clean` removes branches and work folders already on main and keeps anything in use. Then report, skipping empty lines:
+
+- **Live:** what people can use now, with the link
+- **Test build:** app, version, where
+- **Left behind:** what and why
+- **Needs you:** only what Cohen alone can do
+
+## Ship everything
+
+`python3 $ship --everything` lists every project. Send Cohen the list, then ship each one under `READY TO SHIP`. Skip any whose only unreleased commits are docs, tests or update-feed bookkeeping. Land one at a time and start each `--landed` in the background; two build at once and the rest wait their turn. One stuck project never holds up the others. Send one report.
+
+## Never
+
+Force push, skip hooks, print a secret, repeat an unclear upload, or delete work that is not on main.

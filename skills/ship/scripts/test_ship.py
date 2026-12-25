@@ -1,10 +1,7 @@
-"""Behavioral checks using disposable local Git repositories and a mocked scanner."""
-import contextlib
-import io
+"""Real local Git repositories and fake providers: nothing is released twice, early or unproven."""
 import json
 from pathlib import Path
 import shutil
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -12,830 +9,556 @@ import unittest
 from unittest.mock import patch
 
 import ship
+import ship_clean
+import ship_release
+import ship_undo
+from ship_release import artifact_digests, prune, release
+from ship_state import Blocked, Journal, is_secret, load_profile, locked, state_dir
 
-CLEAN = {'ok': True, 'summary': 'test clean'}
+PROVIDER = """import json, pathlib, sys
+action, sha = sys.argv[1:]
+root = pathlib.Path(__file__).parent
+with (root / 'actions').open('a') as f:
+    f.write(action + chr(10))
+if (root / ('fail-' + action)).exists():
+    print('secret diagnostics')
+    sys.exit(1)
+if action.startswith('verify'):
+    build = root / 'build'
+    print(json.dumps(dict(sha=sha, deployed=True, published=True, id=action, build=build.read_text() if build.exists() else '1')))
+"""
 
 
 class GitFixture(unittest.TestCase):
-    """Disposable repo with an isolated Git config."""
+    """A repository on main with a local bare remote, isolated from the real Git config."""
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls._tpl_tmp = tempfile.TemporaryDirectory()
-        tpl_root = Path(cls._tpl_tmp.name)
-        cls._tpl_repo = tpl_root / 'repo'
-        cls._tpl_repo.mkdir()
-        def tgit(*args):
-            subprocess.run(['git', '-C', str(cls._tpl_repo), *args], check=True,
-                           capture_output=True, text=True)
-        tgit('init', '-b', 'main')
-        tgit('config', 'user.name', 'Ship Test')
-        tgit('config', 'user.email', 'ship@example.invalid')
-        tgit('config', 'commit.gpgsign', 'false')
-        tgit('config', 'core.hooksPath', str(tpl_root / 'no-hooks'))
-        tgit('config', 'core.excludesFile', str(tpl_root / 'no-ignore'))
-        (cls._tpl_repo / 'a.txt').write_text('one\n')
-        tgit('add', 'a.txt')
-        tgit('commit', '-m', 'initial')
-        cls._tpl_head = subprocess.run(
-            ['git', '-C', str(cls._tpl_repo), 'rev-parse', 'HEAD'],
-            check=True, capture_output=True, text=True,
-        ).stdout.strip()
-        cls._tpl_remote = tpl_root / 'remote.git'
-        subprocess.run(['git', 'init', '--bare', '-b', 'main', str(cls._tpl_remote)],
-                       check=True, capture_output=True)
-        subprocess.run(['git', '-C', str(cls._tpl_repo), 'push', '-q', str(cls._tpl_remote), 'main:refs/heads/main'],
-                       check=True, capture_output=True)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._tpl_tmp.cleanup()
-        super().tearDownClass()
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.template = Path(tmp.name)
+        repo = cls.template / 'repo'
+        for args in (['init', '-q', '-b', 'main', str(repo)], ['init', '-q', '--bare', '-b', 'main', str(cls.template / 'remote.git')]):
+            subprocess.run(['git', *args], check=True)
+        with (repo / '.git/config').open('a') as config:
+            config.write('[user]\nname = T\nemail = t@example.invalid\n[commit]\ngpgsign = false\n'
+                         f'[core]\nhooksPath = {repo}/none\nexcludesFile = {repo}/none\n[remote "origin"]\n'
+                         'url = ../remote.git\nfetch = +refs/heads/*:refs/remotes/origin/*\n')
+        (repo / 'a.txt').write_text('one\n')
+        for args in (['add', '.'], ['commit', '-qm', 'initial'], ['push', '-q', 'origin', 'main']):
+            subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True)
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        shutil.copytree(self.template, self.root, dirs_exist_ok=True)
         self.repo = self.root / 'repo'
-        shutil.copytree(self._tpl_repo, self.repo)
-        recent = patch.object(ship, 'RECENT_SECONDS', 0)
-        recent.start()
-        self.addCleanup(recent.stop)
+        for name, value in (('SETTLE_SECONDS', 0), ('PAGE_SECONDS', 0), ('SLOTS', self.root / 'slots')):
+            self.enterContext(patch.object(ship_release, name, value))
 
     def git(self, *args):
-        return subprocess.run(['git', '-C', str(self.repo), *args], check=True,
-                              capture_output=True, text=True).stdout.strip()
+        return subprocess.run(['git', '-C', str(self.repo), *args], check=True, capture_output=True, text=True).stdout.strip()
 
-    def remote(self):
-        remote = self.root / 'remote.git'
-        shutil.copytree(self._tpl_remote, remote)
-        subprocess.run(['git', '--git-dir', str(remote), 'config', 'core.hooksPath', 'hooks'],
-                       check=True, capture_output=True)
-        with (self.repo / '.git' / 'config').open('a', encoding='utf-8') as fh:
-            fh.write(
-                f'[remote "origin"]\n'
-                f'\turl = {remote}\n'
-                f'\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
-                f'[branch "main"]\n'
-                f'\tremote = origin\n'
-                f'\tmerge = refs/heads/main\n'
-            )
-        ref = self.repo / '.git' / 'refs' / 'remotes' / 'origin' / 'main'
-        ref.parent.mkdir(parents=True, exist_ok=True)
-        ref.write_text(self._tpl_head + '\n')
-        return remote
-
-    def upstream_commit(self, remote, name='up.txt', text='upstream\n'):
-        clone = self.root / 'clone'
-        if not clone.exists():
-            subprocess.run(['git', 'clone', '-q', str(remote), str(clone)], check=True, capture_output=True)
-            for args in (['config', 'user.email', 'o@example.invalid'], ['config', 'user.name', 'O'], ['config', 'commit.gpgsign', 'false']):
-                subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
-        (clone / name).write_text(text)
-        for args in (['add', name], ['commit', '-q', '-m', f'upstream {name}'], ['push', '-q']):
-            subprocess.run(['git', '-C', str(clone), *args], check=True, capture_output=True)
-
-    def remote_head(self, remote, branch='main'):
-        return subprocess.run(['git', '--git-dir', str(remote), 'rev-parse', branch],
-                              check=True, capture_output=True, text=True).stdout.strip()
-
-    def main(self, *argv, scan=CLEAN):
-        with patch.object(ship, 'current_repo', return_value=self.repo), \
-             patch.object(ship, 'scan', return_value=scan) as scanner, \
-             patch('sys.argv', ['ship.py', *argv]), contextlib.redirect_stdout(io.StringIO()) as output:
-            code = ship.main()
-        return code, json.loads(output.getvalue()), scanner
+    def commit(self, name='a.txt', text='two\n', push=True):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        self.git('add', name)
+        self.git('commit', '-qm', 'change ' + name)
+        if push:
+            self.git('push', '-q', 'origin', 'HEAD')
+        return self.git('rev-parse', 'HEAD')
 
 
-class ShipTests(GitFixture):
-    def test_ai_coauthors_removed_and_human_credit_preserved(self):
-        self.remote()
-        (self.repo / 'a.txt').write_text('two\n')
-        body = ('Fix saving.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n'
-                'Co-authored-by: OpenAI Codex <codex@openai.com>\n'
-                'Co-Authored-By: Claude Martin <claude.martin@example.invalid>\n'
-                'Signed-off-by: Human <human@example.invalid>')
-        code, payload, _ = self.main('--apply', '-m', 'fix: save edits', '-m', body)
-        self.assertEqual(code, 0, payload)
-        message = self.git('log', '-1', '--format=%B')
-        self.assertNotIn('Claude Code', message)
-        self.assertNotIn('OpenAI Codex', message)
-        self.assertIn('Claude Martin', message)
-        self.assertIn('Signed-off-by: Human', message)
-        self.assertEqual(ship.clean_messages(['Co-Authored-By: Claude']), [])
+class ReleaseTests(GitFixture):
+    def setUp(self):
+        super().setUp()
+        self.provider = self.root / 'provider.py'
+        self.provider.write_text(PROVIDER)
+        self.said = []
 
-    def test_hook_added_ai_credit_blocks_push(self):
-        remote = self.remote()
-        before = self.remote_head(remote)
-        hooks = self.root / 'hooks'
-        hooks.mkdir()
-        hook = hooks / 'commit-msg'
-        hook.write_text('#!/bin/sh\nprintf "\\nCo-Authored-By: Codex <codex@openai.com>\\n" >> "$1"\n')
-        hook.chmod(0o755)
-        self.git('config', 'core.hooksPath', str(hooks))
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main('--apply', '-m', 'fix: a')
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(any('hook added AI' in b for b in payload['blockers']))
-        self.assertEqual(self.remote_head(remote), before)
+    def argv(self, action):
+        return json.dumps([sys.executable, str(self.provider), action, '{sha}'])
 
-    def check_command(self, code):
-        return shlex.join([sys.executable, '-c', code])
+    def profile(self, checks='["true"]', extra='', publish=('ios', 'android')):
+        text = (f'[[checks]]\nargv={checks}\n[deploy]\nmode="command"\nargv={self.argv("worker")}\nverify={self.argv("verify-worker")}\n'
+                + ''.join(f'[[publish]]\nname="{n}"\nargv={self.argv(n)}\nverify={self.argv("verify-" + n)}\n' for n in publish))
+        return self.commit('ship.toml', extra + text)
 
-    def test_check_discovery_prefers_ci_and_deduplicates_aliases(self):
-        (self.repo / 'package.json').write_text(json.dumps({'scripts': {
-            'test': 'watch', 'test:ci': 'once', 'typecheck': 'a', 'type-check': 'b',
-            'lint': 'l', 'build': 'b', 'deploy': 'do not run',
-        }}))
-        (self.repo / 'pnpm-lock.yaml').touch()
-        code, payload, _ = self.main('--skip-fetch')
-        self.assertEqual(payload['check_candidates'], [
-            'pnpm run typecheck', 'pnpm run lint', 'pnpm run test:ci', 'pnpm run build'])
+    def actions(self):
+        log = self.root / 'actions'
+        return log.read_text().split() if log.exists() else []
 
-    def test_check_discovery_multi_stack(self):
-        (self.repo / 'justfile').write_text('check *args:\n\techo ok\n')
-        (self.repo / 'pyproject.toml').write_text('[project]\nname = "x"\n')
-        (self.repo / 'Cargo.toml').write_text('[package]\nname = "x"\n')
-        (self.repo / 'go.mod').write_text('module example.com/x\n')
-        (self.repo / 'Package.swift').write_text('// swift-tools-version: 6.0\n')
-        (self.repo / 'Makefile').write_text('lint:\n\techo ok\ntest:\n\techo ok\n')
-        code, payload, _ = self.main('--skip-fetch')
-        self.assertEqual(payload['check_candidates'], [
-            'just check', 'python3 -m pytest -q', 'cargo clippy --all-targets', 'cargo test',
-            'go vet ./...', 'go test ./...', 'swift test', 'make lint', 'make test'])
+    def go(self, *args, **kwargs):
+        return release(self.repo, *args, say=self.said.append, **kwargs)
 
-    def test_check_discovery_ci_toml(self):
-        (self.repo / 'ci.toml').write_text('version = 2\n')
-        code, payload, _ = self.main('--skip-fetch')
-        self.assertEqual(payload['check_candidates'], ['ci check'])
+    def test_releases_in_order_then_only_rechecks(self):
+        sha = self.profile()
+        self.assertEqual(self.go(), 0)
+        # Proving one upload may overlap the next build, but the site is always proven first.
+        self.assertEqual(self.actions()[:3], ['worker', 'verify-worker', 'ios'])
+        self.assertEqual(sorted(self.actions()[3:]), ['android', 'verify-android', 'verify-ios'])
+        self.assertEqual(self.go(sha), 0)
+        self.assertEqual(sorted(self.actions()[6:]), ['verify-android', 'verify-ios', 'verify-worker'])
+        self.assertIn('ALREADY OUT', '\n'.join(self.said))
 
-    def test_check_failure_stops_before_scan_commit_or_push(self):
-        remote = self.remote()
-        (self.repo / 'a.txt').write_text('two\n')
-        before = self.git('rev-parse', 'HEAD')
-        command = self.check_command('raise SystemExit(3)')
-        code, payload, scanner = self.main('--apply', '-m', 'fix: a', '--check', command)
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload['checks'][0]['exit_code'], 3)
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-parse', 'HEAD'), before)
-        self.assertEqual(self.remote_head(remote), before)
-        self.assertEqual(self.git('diff', '--cached', '--name-only'), '')
-
-    def test_discovered_checks_require_explicit_selection_before_apply(self):
-        (self.repo / 'package.json').write_text('{"scripts":{"test":"do not run"}}')
-        before = self.git('rev-parse', 'HEAD')
-        code, payload, scanner = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 1, payload)
-        self.assertIn('--check', payload['blockers'][0])
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-parse', 'HEAD'), before)
-
-    def test_check_cannot_change_head_and_then_push(self):
-        remote = self.remote()
-        before = self.remote_head(remote)
-        (self.repo / 'a.txt').write_text('two\n')
-        command = shlex.join(['git', 'commit', '--allow-empty', '-m', 'unexpected'])
-        code, payload, scanner = self.main('--apply', '-m', 'fix: a', '--check', command)
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(any('HEAD or branch changed' in b for b in payload['blockers']))
-        scanner.assert_not_called()
-        self.assertEqual(self.remote_head(remote), before)
-
-    def test_push_only_check_cannot_rewrite_tracked_files(self):
-        remote = self.remote()
-        before = self.remote_head(remote)
-        self.git('commit', '--allow-empty', '-m', 'local')
-        command = self.check_command("from pathlib import Path; Path('a.txt').write_text('changed')")
-        code, payload, scanner = self.main('--apply', '--check', command)
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(any('checks changed tracked files' in b for b in payload['blockers']))
-        scanner.assert_not_called()
-        self.assertEqual(self.remote_head(remote), before)
-
-    def test_checks_cannot_silently_change_push_destination(self):
-        self.remote()
-        (self.repo / 'a.txt').write_text('two\n')
-        command = shlex.join(['git', 'config', 'branch.main.merge', 'refs/heads/other'])
-        code, payload, scanner = self.main('--apply', '-m', 'x', '--check', command)
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(any('destination changed' in b for b in payload['blockers']))
-        scanner.assert_not_called()
-
-    def test_check_shell_syntax_is_rejected_without_execution(self):
-        command = self.check_command("from pathlib import Path; Path('should-not-exist').touch()") + '; echo okay'
-        code, payload, scanner = self.main('--check-only', '--check', command)
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload['checks'][0]['status'], 'could_not_run')
-        self.assertFalse((self.repo / 'should-not-exist').exists())
-        scanner.assert_not_called()
-
-    def test_excluded_paths_cannot_be_named_for_commit(self):
-        for name in ('debug.log', '_archive/old.txt'):
-            path = self.repo / name
-            path.parent.mkdir(exist_ok=True)
-            path.write_text('x')
-            code, payload, scanner = self.main('--apply', '-m', 'x', name)
-            self.assertEqual(code, 1, payload)
-            self.assertTrue(any('excluded paths' in b for b in payload['blockers']))
-            scanner.assert_not_called()
-
-    def test_default_plan_skips_worktree_inspection(self):
-        with patch.object(ship, 'worktree_plan', side_effect=AssertionError('unnecessary work')):
-            self.main('--skip-fetch')
-
-    def test_apply_cannot_skip_remote_refresh(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, scanner = self.main('--apply', '--skip-fetch', '-m', 'x')
-        self.assertEqual(code, 1, payload)
-        self.assertIn('fresh remote state', payload['blockers'][0])
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
-
-    def test_checks_run_once_and_generated_files_are_replanned(self):
-        self.remote()
-        (self.repo / 'a.txt').write_text('two\n')
-        command = self.check_command("from pathlib import Path; p=Path('generated.txt'); p.write_text(p.read_text()+'x' if p.exists() else 'x')")
-        code, payload, scanner = self.main('--apply', '-m', 'fix: a', '--check', command, '--check', command)
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(len(payload['checks']), 1)
-        self.assertEqual((self.repo / 'generated.txt').read_text(), 'x')
-        self.assertIn('generated.txt', self.git('show', '--name-only', '--format=', 'HEAD'))
-        self.assertEqual(scanner.call_count, 2)
-
-    def test_check_only_never_commits_or_pushes(self):
-        remote = self.remote()
-        before = self.git('rev-parse', 'HEAD')
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, scanner = self.main('--check-only', '--check', self.check_command('pass'))
-        self.assertEqual((code, payload['mode']), (0, 'check'), payload)
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-parse', 'HEAD'), before)
-        self.assertEqual(self.remote_head(remote), before)
-
-    def test_timed_out_check_blocks_apply(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        command = self.check_command('import time; time.sleep(30)')
-        code, payload, scanner = self.main('--apply', '-m', 'x', '--check', command, '--check-timeout', '1')
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload['checks'][0]['status'], 'timed_out')
-        scanner.assert_not_called()
-
-    def test_failed_scan_restores_partially_staged_content(self):
-        (self.repo / 'a.txt').write_text('staged\n')
-        self.git('add', 'a.txt')
-        (self.repo / 'a.txt').write_text('unstaged\n')
-        before = self.git('diff', '--cached')
-        code, payload, _ = self.main('--apply', '-m', 'x', scan={'ok': False, 'summary': 'blocked'})
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(self.git('diff', '--cached'), before)
-        self.assertEqual((self.repo / 'a.txt').read_text(), 'unstaged\n')
-
-    def test_second_scan_can_block_hook_modified_commit(self):
-        remote = self.remote()
-        before = self.remote_head(remote)
-        (self.repo / 'a.txt').write_text('two\n')
-        with patch.object(ship, 'scan', side_effect=[CLEAN, {'ok': False, 'summary': 'post-commit leak'}]):
-            payload = ship.ship(self.repo, True, ['fix: a'], [])
-        self.assertIn('post-commit leak', payload['blockers'])
-        self.assertEqual(self.remote_head(remote), before)
-        self.assertEqual([d['op'] for d in payload['done']], ['commit'])
-
-    def test_verify_only_matches_remote_without_fetching(self):
-        self.remote()
-        original = ship.run
-        def read_only(repo, *args, **kwargs):
-            self.assertNotIn(args[0], ('fetch', 'push', 'commit', 'add'))
-            return original(repo, *args, **kwargs)
-        with patch.object(ship, 'run', side_effect=read_only):
-            code, payload, scanner = self.main('--verify-only')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(payload['verified'])
-        scanner.assert_not_called()
-        self.git('commit', '--allow-empty', '-m', 'local')
-        code, payload, _ = self.main('--verify-only')
-        self.assertEqual((code, payload['status']), (1, 'differs'), payload)
-
-    def test_push_timeout_reports_progress_and_reads_remote_once(self):
-        remote = self.remote()
-        (self.repo / 'a.txt').write_text('two\n')
-        original = ship.run
-        pushes = []
-        def timeout_after_push(repo, *args, **kwargs):
-            result = original(repo, *args, **kwargs)
-            if args[0] == 'push':
-                pushes.append(args)
-                raise subprocess.TimeoutExpired('git push', 180)
-            return result
-        with patch.object(ship, 'run', side_effect=timeout_after_push):
-            code, payload, _ = self.main('--apply', '-m', 'fix: a')
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(len(pushes), 1)
-        self.assertEqual(payload['push_outcome'], 'uncertain')
-        self.assertTrue(payload['remote_check']['verified'])
-        self.assertEqual([d['op'] for d in payload['done']], ['commit'])
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
-
-    def test_plan_does_not_scan_or_change_the_tree(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, scanner = self.main()
-        self.assertEqual(code, 2)
-        scanner.assert_not_called()
-        self.assertEqual(self.git('status', '--porcelain'), 'M a.txt')
-        self.assertEqual(payload['pending'][0], {'op': 'commit', 'files': ['a.txt']})
-
-    def test_buckets(self):
-        names = [
-            '.env.local', '.env.production', '.envrc', 'keys/id_rsa', '.dev.vars', 'debug.log',
-            '_archive/old.txt', 'app.ts', '.env.example', '.env.sample', 'app/.env.local.example',
-            'app/.env.production.local.example',
-            'node_modules/pkg/index.js', '.next/cache/x',
-            'worktrees/tmp/x', '.wrangler/state/x', 'dist/bundle.js',
-        ]
+    def provider_fails(self, *names, clear=False):
         for name in names:
-            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.repo / name).write_text('x')
-        (self.repo / 'big.bin').write_bytes(b'x' * (ship.MAX_UNTRACKED + 1))
-        buckets = ship.inspect(self.repo)['buckets']
-        self.assertEqual(sorted(buckets['secret']), ['.dev.vars', '.env.local', '.env.production', '.envrc', 'keys/id_rsa'])
-        self.assertEqual(sorted(buckets['noise']), [
-            '.next/cache/x', '.wrangler/state/x', 'big.bin', 'debug.log',
-            'dist/bundle.js', 'node_modules/pkg/index.js', 'worktrees/tmp/x',
-        ])
-        self.assertEqual(buckets['archive'], ['_archive/old.txt'])
-        self.assertEqual(sorted(buckets['commit']), [
-            '.env.example', '.env.sample', 'app.ts', 'app/.env.local.example', 'app/.env.production.local.example',
-        ])
+            path = self.root / ('fail-' + name)
+            path.unlink() if clear else path.touch()
 
-    def test_unusual_names_and_rename_commit(self):
-        remote = self.remote()
-        for name in ['two words.txt', 'line\nbreak.txt', 'quote".txt', 'café.txt']:
-            (self.repo / name).write_text('text')
-        self.git('mv', 'a.txt', 'renamed file.txt')
-        code, payload, _ = self.main('--apply', '-m', 'chore: rename')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.git('status', '--porcelain'), '')
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
+    def test_failed_step_never_repeats_and_never_holds_up_the_others(self):
+        self.profile()
+        self.provider_fails('ios', 'verify-ios')
+        with self.assertRaisesRegex(Blocked, 'not repeated'):
+            self.go()
+        self.assertIn('android', self.actions())
+        with self.assertRaisesRegex(Blocked, 'not confirmed'):
+            self.go(resume=True)
+        self.assertEqual(self.actions().count('ios'), 1)
+        self.provider_fails('verify-ios', clear=True)
+        self.assertEqual(self.go(resume=True), 0)
+        self.assertEqual([self.actions().count(a) for a in ('worker', 'ios', 'android')], [1, 1, 1])
 
-    def test_apply_commits_only_named_paths_with_message_and_author(self):
-        remote = self.remote()
-        (self.repo / 'a.txt').write_text('two\n')
-        (self.repo / 'other.txt').write_text('unrelated work')
-        code, payload, _ = self.main('--apply', '-m', 'fix: update a', '-m', 'Co-Authored-By: X <x@example.invalid>', 'a.txt')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.git('show', '--name-only', '--format=', 'HEAD'), 'a.txt')
-        self.assertEqual(self.git('log', '-1', '--format=%B'), 'fix: update a\n\nCo-Authored-By: X <x@example.invalid>')
-        self.assertEqual(self.git('log', '-1', '--format=%ae'), 'ship@example.invalid')
-        self.assertEqual(self.git('status', '--porcelain'), '?? other.txt')
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
-        self.assertEqual([d['op'] for d in payload['done']], ['commit', 'push'])
+    def test_step_that_failed_after_going_out_counts_as_done(self):
+        self.profile()
+        self.provider_fails('ios')  # exits 1, yet the provider shows the build
+        self.assertEqual(self.go(), 0)
 
-    def test_apply_requires_message(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, scanner = self.main('--apply', 'a.txt')
-        self.assertEqual(code, 1)
-        self.assertIn('commit message required: -m', payload['blockers'])
-        scanner.assert_not_called()
+    def test_supersede_repeats_only_the_step_that_never_went_out(self):
+        self.profile()
+        self.provider_fails('ios', 'verify-ios')
+        with self.assertRaises(Blocked):
+            self.go()
+        self.provider_fails('ios', 'verify-ios', clear=True)
+        self.assertEqual(self.go(supersede=True), 0)
+        self.assertEqual([self.actions().count(a) for a in ('worker', 'ios', 'android')], [1, 2, 1])
 
-    def test_apply_without_message_or_paths_only_pushes(self):
-        remote = self.remote()
-        self.git('commit', '--allow-empty', '-m', 'local')
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main('--apply')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual([d['op'] for d in payload['done']], ['push'])
-        self.assertEqual(payload['left'], ['a.txt'])
-        self.assertTrue(any('not committed' in w for w in payload['warnings']))
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
+    def test_newer_commit_replaces_a_stopped_release(self):
+        self.profile()
+        self.provider_fails('ios', 'verify-ios')
+        with self.assertRaises(Blocked):
+            self.go()
+        self.provider_fails('ios', 'verify-ios', clear=True)
+        self.commit()
+        self.assertEqual(self.go(), 0)
 
-    def test_named_secret_or_unchanged_path_blocks(self):
-        (self.repo / '.env').write_text('x')
-        code, payload, _ = self.main('--apply', '-m', 'x', '.env', 'missing.txt')
-        self.assertEqual(code, 1)
-        self.assertTrue(any('secret-looking' in b for b in payload['blockers']))
-        self.assertTrue(any('not changed: missing.txt' in b for b in payload['blockers']))
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
+    def test_stores_wait_for_submit_it(self):
+        sha = self.profile(publish=('ios', 'play-production'))
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn('play-production', self.actions())
+        self.assertIn('WAITING    play-production: say "submit it"', self.said[-1])
+        self.commit()  # landed later, never tested
+        self.said.clear()
+        self.assertEqual(self.go(submit=True), 0)
+        self.assertEqual([self.actions().count(a) for a in ('worker', 'ios', 'play-production')], [1, 1, 1])
+        self.assertEqual(Journal(self.repo).read()['landed'], sha)
+        self.assertNotIn('WAITING', '\n'.join(self.said))
 
-    def test_unrelated_staged_file_blocks_commit(self):
-        (self.repo / 'unrelated.txt').write_text('other work')
-        self.git('add', 'unrelated.txt')
-        (self.repo / 'a.txt').write_text('two\n')
-        before = self.git('rev-parse', 'HEAD')
-        code, payload, _ = self.main('--apply', '-m', 'fix: a', 'a.txt')
-        self.assertEqual(code, 1)
-        self.assertTrue(any('staged paths outside' in b for b in payload['blockers']))
-        self.assertEqual(self.git('rev-parse', 'HEAD'), before)
-        self.assertEqual(self.git('diff', '--cached', '--name-only'), 'unrelated.txt')
+    def test_stopped_submission_resumes_as_a_submission(self):
+        self.profile(publish=('play-production',))
+        self.assertEqual(self.go(), 0)
+        self.provider_fails('play-production', 'verify-play-production')
+        with self.assertRaises(Blocked):
+            self.go(submit=True)
+        self.provider_fails('verify-play-production', clear=True)
+        self.assertEqual(self.go(resume=True), 0)
+        self.assertEqual(self.actions().count('play-production'), 1)
 
-    def test_failed_scan_blocks_commit(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main('--apply', '-m', 'x', scan={'ok': False, 'summary': 'test blocked'})
-        self.assertEqual(code, 1)
-        self.assertIn('test blocked', payload['blockers'])
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
-        self.assertEqual(self.git('diff', '--cached', '--name-only'), '')
+    def test_submit_without_a_store_step_says_where_to_go(self):
+        self.profile()
+        with self.assertRaisesRegex(Blocked, 'native.md'):
+            self.go(submit=True)
 
-    def test_plan_only_and_skip_fetch_do_not_change_the_tree(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        self.git('remote', 'add', 'origin', str(self.root / 'missing.git'))
-        code, payload, scanner = self.main('--plan-only', '--skip-fetch', '--json', '-m', 'x')
-        self.assertEqual(code, 2, payload)
-        self.assertFalse(any('fetch' in b for b in payload['blockers']))
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
-        self.assertEqual(self.git('status', '--porcelain'), 'M a.txt')
+    def cloud(self, *versions, page=None):
+        """A fake Cloudflare whose live version is read from a list, the last one repeating."""
+        seen, self.undone = list(versions), []
+        fakes = {'live': lambda site: (seen.pop(0) if len(seen) > 1 else seen[0]) if site else '',
+                 'site_of': lambda checkout, profile: {'kind': 'worker', 'name': 'w'},
+                 'undo': lambda site: self.undone.append(site) or site['before'],
+                 'http_check': page or (lambda row, sha: {})}
+        for name, fake in fakes.items():
+            self.enterContext(patch.object(ship_release, name, side_effect=fake))
 
-    def test_plan_only_with_apply_stops(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, scanner = self.main('--plan-only', '--apply', '-m', 'x')
-        self.assertEqual(code, 1, payload)
-        self.assertIn('contradict', payload['blockers'][0])
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
+    def with_page_check(self):
+        self.profile()
+        with (self.repo / 'ship.toml').open('a') as f:
+            f.write('[[smoke]]\nurl="https://a.test/"\n')
+        self.git('commit', '-qam', 'page check')
+        self.git('push', '-q', 'origin', 'HEAD')
 
-    def test_failed_fetch_blocks_scan_and_apply(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        self.git('remote', 'add', 'origin', str(self.root / 'missing.git'))
-        code, payload, scanner = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 1)
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
+    def test_broken_site_is_undone_and_nothing_else_ships(self):
+        def page(row, sha):
+            if 'worker' in self.actions():
+                raise Blocked('https://a.test/ answered 500, expected 200')
+        self.cloud('old', 'new', page=page)
+        self.with_page_check()
+        with self.assertRaisesRegex(Blocked, 'answered 500.*last good version is live again'):
+            self.go()
+        self.assertEqual((self.undone[0]['before'], self.undone[0]['after']), ('old', 'new'))
+        self.assertNotIn('ios', self.actions())
+        self.assertEqual(Journal(self.repo).read()['phase'], 'undone')
+        with self.assertRaisesRegex(Blocked, 'land a fix'):
+            self.go()
 
-    def test_plan_fetches_and_plans_integration(self):
-        remote = self.remote()
-        self.upstream_commit(remote)
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main()
-        self.assertEqual(code, 2, payload)
-        self.assertEqual(payload['repo']['behind'], 1)
-        self.assertEqual([op['op'] for op in payload['pending']], ['commit', 'integrate', 'push'])
+    def test_mac_release_that_breaks_its_site_is_undone(self):
+        def page(row, sha):
+            if 'mac' in self.actions():
+                raise Blocked('https://a.test/ answered 500, expected 200')
+        self.cloud('old', 'new', page=page)
+        self.commit('ship.toml', '[[checks]]\nargv=["true"]\n[[smoke]]\nurl="https://a.test/"\n'
+                    f'[[publish]]\nname="mac"\nargv={self.argv("mac")}\nverify={self.argv("verify-mac")}\n')
+        with self.assertRaisesRegex(Blocked, 'last good version is live again'):
+            self.go()
+        self.assertEqual(self.undone[0]['before'], 'old')
 
-    def test_behind_rebases_then_asks_for_revalidation(self):
-        remote = self.remote()
-        self.upstream_commit(remote)
-        (self.repo / 'a.txt').write_text('two\n')
-        (self.repo / 'other.txt').write_text('unrelated work')
-        code, payload, _ = self.main('--apply', '-m', 'fix: a', 'a.txt')
-        self.assertEqual(code, 2, payload)
-        self.assertIn('revalidate', payload)
-        self.assertEqual([d['op'] for d in payload['done']], ['commit', 'integrate'])
-        self.assertTrue((self.repo / 'up.txt').exists())
-        self.assertEqual(self.git('status', '--porcelain'), '?? other.txt')
-        self.assertNotEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
-        code, payload, _ = self.main('--apply')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(payload['verified'])
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
-        self.assertEqual(self.git('log', '-1', '--format=%s'), 'fix: a')
+    def test_page_that_was_already_broken_is_not_blamed_on_the_release(self):
+        def page(row, sha):
+            raise Blocked('https://a.test/ answered 500, expected 200')
+        self.cloud('old', 'new', page=page)
+        self.with_page_check()
+        with self.assertRaisesRegex(Blocked, 'already failing before'):
+            self.go()
+        self.assertEqual(self.undone, [])
 
-    def test_rebase_keeps_dirty_tracked_edits(self):
-        remote = self.remote()
-        (self.repo / 'b.txt').write_text('base\n')
-        self.git('add', 'b.txt')
-        self.git('commit', '-m', 'b')
-        self.git('push', '-q')
-        self.upstream_commit(remote)
-        (self.repo / 'a.txt').write_text('two\n')
-        (self.repo / 'b.txt').write_text('unrelated edit\n')
-        code, payload, _ = self.main('--apply', '-m', 'fix: a', 'a.txt')
-        self.assertEqual(code, 2, payload)
-        self.assertEqual(self.git('status', '--porcelain'), 'M b.txt')
-        self.assertEqual(self.git('stash', 'list'), '')
+    def test_deploy_that_changed_nothing_can_simply_run_again(self):
+        self.cloud('old')
+        self.profile()
+        self.provider_fails('worker', 'verify-worker')
+        with self.assertRaisesRegex(Blocked, 'did not change'):
+            self.go()
+        self.provider_fails('worker', 'verify-worker', clear=True)
+        self.assertEqual(self.go(resume=True), 0)
 
-    def test_rebase_conflict_aborts_and_blocks(self):
-        remote = self.remote()
-        self.upstream_commit(remote, 'a.txt', 'theirs\n')
-        (self.repo / 'a.txt').write_text('ours\n')
-        code, payload, _ = self.main('--apply', '-m', 'fix: a')
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(any('conflicts' in b for b in payload['blockers']))
-        self.assertEqual(self.git('status', '--porcelain'), '')
-        self.assertEqual(self.git('log', '-1', '--format=%s'), 'fix: a')
-        self.assertFalse((self.repo / '.git' / 'rebase-merge').exists())
+    def test_third_release_waits_for_a_slot(self):
+        waits = []
+        with ship_release.slot(waits.append), ship_release.slot(waits.append), \
+                patch.object(ship_release.time, 'sleep', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            with ship_release.slot(waits.append):
+                pass
+        self.assertEqual(len(waits), 1)
 
-    def test_to_ships_a_session_branch_onto_main(self):
-        remote = self.remote()
-        self.upstream_commit(remote)
-        self.git('switch', '-q', '-c', 'cc/session')
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main('--apply', '--to', 'main', '-m', 'fix: a')
-        self.assertEqual(code, 2, payload)
-        code, payload, _ = self.main('--apply', '--to', 'main')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
-        self.assertEqual(self.git('branch', '--show-current'), 'cc/session')
+    def test_resume_works_after_main_moved_on(self):
+        self.profile()
+        self.provider_fails('ios', 'verify-ios')
+        with self.assertRaises(Blocked):
+            self.go()
+        self.provider_fails('verify-ios', clear=True)
+        self.commit()
+        self.assertEqual(self.go(resume=True), 0)
 
-    def test_untracked_remote_branch_needs_to(self):
-        self.remote()
-        self.git('branch', '--unset-upstream')
-        code, payload, _ = self.main()
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(any('--to main' in b for b in payload['blockers']))
+    def test_only_the_remote_main_commit_is_released(self):
+        landed = self.profile()
+        local = self.commit(push=False)
+        for sha in (local, '0' * 40):
+            with self.assertRaisesRegex(Blocked, 'ci ship'):
+                self.go(sha)
+        self.assertEqual(self.actions(), [])
+        self.assertEqual(self.go(), 0)  # local, unlanded work is ignored
+        self.assertEqual(Journal(self.repo).read()['landed'], landed)
 
-    def test_deploy_hints(self):
-        (self.repo / '.github' / 'workflows').mkdir(parents=True)
-        (self.repo / '.github' / 'workflows' / 'deploy.yml').write_text('run: npx wrangler deploy\n')
-        (self.repo / '.github' / 'workflows' / 'lint.yml').write_text('run: npm test\n')
-        (self.repo / 'package.json').write_text('{"scripts": {"deploy": "x", "build": "y", "release:ios": "z"}}')
-        (self.repo / 'pnpm-lock.yaml').write_text('')
-        (self.repo / 'site').mkdir()
-        (self.repo / 'site' / 'wrangler.jsonc').write_text('{}')
-        self.assertEqual(ship.deploy_hints(self.repo), {
-            'ci': ['.github/workflows/deploy.yml'],
-            'scripts': ['pnpm run deploy', 'pnpm run release:ios'],
-            'wrangler': ['site/wrangler.jsonc'],
-        })
+    def test_profile_comes_from_the_landed_commit(self):
+        self.profile()
+        (self.repo / 'ship.toml').write_text('broken')
+        self.assertEqual(self.go(), 0)
 
-    def test_push_only_when_ahead(self):
-        remote = self.remote()
-        self.git('commit', '--allow-empty', '-m', 'local')
-        code, payload, _ = self.main('--apply')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
+    def test_failed_check_releases_nothing_and_a_fix_can_ship(self):
+        self.profile(checks='["false"]')
+        with self.assertRaisesRegex(Blocked, 'Nothing was released'):
+            self.go()
+        self.assertEqual(self.actions(), [])
+        self.profile()
+        self.assertEqual(self.go(), 0)
 
-    def test_nothing_to_do(self):
-        self.remote()
-        code, payload, scanner = self.main('--apply')
-        self.assertEqual((code, payload['pending'], payload['blockers']), (0, [], []))
-        scanner.assert_not_called()
+    def test_checks_may_not_change_committed_files(self):
+        self.profile(checks='["cp","ship.toml","a.txt"]')
+        with self.assertRaisesRegex(Blocked, 'changed committed files'):
+            self.go()
 
-    def test_local_only_repo_commits_without_push(self):
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual([d['op'] for d in payload['done']], ['commit'])
+    def test_changed_provider_build_is_noticed(self):
+        self.profile()
+        self.go()
+        (self.root / 'build').write_text('2')
+        with self.assertRaisesRegex(Blocked, 'different build'):
+            self.go()
 
-    def test_not_a_repo(self):
-        payload = ship.ship(None, False, [], [])
-        self.assertEqual(payload['blockers'], ['not in a Git repository'])
+    def test_outside_targets_keep_the_release_open(self):
+        self.profile(extra='external_targets=["TestFlight"]\n')
+        self.assertEqual(self.go(), 2)
+        self.assertIn('TestFlight', self.said[-1])
 
-    def test_example_env_commits_and_real_env_stays_out(self):
-        self.remote()
-        (self.repo / '.env.example').write_text('TOKEN=\n')
-        (self.repo / '.env').write_text('TOKEN=real\n')
-        code, payload, _ = self.main('--apply', '-m', 'chore: example env')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.git('show', '--name-only', '--format=', 'HEAD'), '.env.example')
-        self.assertIn('.env', self.git('status', '--porcelain'))
+    def test_output_stays_in_a_private_log(self):
+        self.profile()
+        self.provider_fails('worker', 'verify-worker')
+        with self.assertRaises(Blocked) as caught:
+            self.go()
+        self.assertNotIn('secret diagnostics', str(caught.exception) + ''.join(self.said))
+        log = Path(str(caught.exception).rsplit('Log: ', 1)[1])
+        self.assertIn('secret diagnostics', log.read_text())
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
-    def test_plan_lists_unpushed_commits(self):
-        self.remote()
-        self.git('commit', '--allow-empty', '-m', 'feat: local only')
-        code, payload, _ = self.main()
-        self.assertEqual(code, 2, payload)
-        sha = self.git('rev-parse', '--short', 'HEAD')
-        self.assertEqual(payload['repo']['unpushed'], [f'{sha} feat: local only'])
-        self.assertEqual(payload['repo']['ahead'], 1)
+    def test_landing_receipt_replaces_a_second_check(self):
+        self.profile(checks='["just","check"]')
+        with patch.object(ship_release, 'reusable', return_value=True):
+            self.assertEqual(self.go(), 0)
+        self.assertIn('already passed when it landed', '\n'.join(self.said))
 
-    def test_missing_upstream_warns(self):
-        remote = self.root / 'remote.git'
-        subprocess.run(['git', 'init', '--bare', '-b', 'main', str(remote)], check=True, capture_output=True)
-        self.git('remote', 'add', 'origin', str(remote))
-        code, payload, _ = self.main()
-        self.assertEqual(code, 2, payload)
-        self.assertIn('origin/main does not exist; push publishes it', payload['warnings'])
-        self.assertEqual(len(payload['repo']['unpushed']), 1)
-        self.assertTrue(payload['pending'][-1]['set_upstream'])
+    def test_receipt_is_not_reused_when_the_check_builds_what_ships(self):
+        self.profile(checks='["just","check"]', extra='artifacts=["a.txt"]\n')
+        with patch.object(ship_release, 'reusable', return_value=True) as receipt, self.assertRaises(Blocked):
+            self.go()
+        receipt.assert_not_called()
 
-    def test_oversize_file_blocks_before_commit(self):
-        (self.repo / 'huge.bin').write_bytes(b'x' * 20)
-        with patch.object(ship, 'BLOCK_BYTES', 10), patch.object(ship, 'WARN_BYTES', 5):
-            code, payload, scanner = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 1)
-        self.assertTrue(any('GitHub rejects' in item for item in payload['blockers']))
-        scanner.assert_not_called()
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
+    def test_a_slow_provider_is_waited_for(self):
+        self.profile()
+        (self.root / 'fail-verify-worker').touch()
+        def arrive(seconds):
+            if seconds >= 1:  # subprocess also sleeps, in tiny steps, while a command runs
+                (self.root / 'fail-verify-worker').unlink(missing_ok=True)
+        with patch.object(ship_release, 'SETTLE_SECONDS', 60), patch.object(ship_release.time, 'sleep', side_effect=arrive):
+            self.assertEqual(self.go(), 0)
+        self.assertEqual(self.actions()[:3], ['worker', 'verify-worker', 'verify-worker'])
 
-    def test_size_warning_still_commits(self):
-        (self.repo / 'wide.bin').write_bytes(b'x' * 8)
-        with patch.object(ship, 'BLOCK_BYTES', 10), patch.object(ship, 'WARN_BYTES', 5):
-            code, payload, _ = self.main('--apply', '-m', 'chore: wide file')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(any('GitHub warns' in item for item in payload['warnings']))
-        self.assertEqual(self.git('show', '--name-only', '--format=', 'HEAD'), 'wide.bin')
+    def test_old_release_copies_go_but_their_edits_are_kept(self):
+        self.profile()
+        self.go()
+        first = Path(Journal(self.repo).read()['validation_checkout'])
+        (first / 'a.txt').write_text('counter\n')
+        self.commit()
+        self.go()
+        self.assertFalse(first.exists())
+        self.assertIn('+counter', (state_dir(self.repo) / 'runs' / (first.name + '.patch')).read_text())
+        self.assertTrue(Path(Journal(self.repo).read()['validation_checkout']).is_dir())
 
-    def test_lfs_attribute_without_clean_filter_blocks_raw_file(self):
-        (self.repo / '.gitattributes').write_text('*.mp4 filter=lfs\n')
-        (self.repo / 'film.mp4').write_bytes(b'x' * 30)
-        original = ship.out
+    def test_prune_leaves_other_worktrees_alone(self):
+        for path in (self.root / 'validate-mine', state_dir(self.repo) / 'held-98'):
+            self.git('worktree', 'add', '-q', '--detach', str(path))
+        self.assertEqual(prune(self.repo, 'x'), [])
 
-        def no_clean_filter(repo, *args):
-            if args == ('config', '--get', 'filter.lfs.clean'):
-                return ''
-            return original(repo, *args)
-
-        with patch.object(ship, 'out', side_effect=no_clean_filter), \
-             patch.object(ship, 'BLOCK_BYTES', 20), patch.object(ship, 'WARN_BYTES', 18):
-            code, payload, scanner = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 1)
-        self.assertTrue(any('film.mp4' in item and 'GitHub rejects' in item for item in payload['blockers']))
-        scanner.assert_not_called()
-
-    def test_lfs_pointer_text_skips_size_without_clean_filter(self):
-        (self.repo / '.gitattributes').write_text('*.mp4 filter=lfs\n')
-        (self.repo / 'film.mp4').write_bytes(ship.LFS_POINTER + b'\nsize 99\n' + b'x' * 20)
-        original = ship.out
-
-        def no_clean_filter(repo, *args):
-            if args == ('config', '--get', 'filter.lfs.clean'):
-                return ''
-            return original(repo, *args)
-
-        with patch.object(ship, 'out', side_effect=no_clean_filter), \
-             patch.object(ship, 'BLOCK_BYTES', 20), patch.object(ship, 'WARN_BYTES', 18):
-            code, payload, _ = self.main()
-        self.assertNotIn('film.mp4', '\n'.join(payload['blockers'] + payload['warnings']))
-        self.assertEqual(code, 2)
-
-    def test_lfs_clean_filter_skips_working_tree_size(self):
-        self.git('config', 'filter.lfs.clean', 'git-lfs clean -- %f')
-        (self.repo / '.gitattributes').write_text('*.mp4 filter=lfs\n')
-        (self.repo / 'film.mp4').write_bytes(b'x' * 30)
-        with patch.object(ship, 'BLOCK_BYTES', 20), patch.object(ship, 'WARN_BYTES', 18):
-            code, payload, _ = self.main()
-        self.assertNotIn('GitHub rejects', '\n'.join(payload['blockers']))
-        self.assertNotIn('GitHub warns', '\n'.join(payload['warnings']))
-        self.assertIn('film.mp4', payload['repo']['buckets']['commit'])
-        self.assertEqual(code, 2)
-
-    def test_plan_keeps_an_old_worktree(self):
-        other = self.root / 'old-tree'
-        self.git('worktree', 'add', '-b', 'old', str(other))
-        code, payload, _ = self.main('--cleanup-report')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(other.exists())
-        self.assertNotIn('cleanup', [op['op'] for op in payload['pending']])
-        self.assertEqual(payload['cleanup'][0]['action'], 'remove')
-
-    def test_apply_preserves_old_worktree_and_merged_branch(self):
-        other = self.root / 'old-tree'
-        self.git('worktree', 'add', '-b', 'old', str(other))
-        code, payload, scanner = self.main('--apply')
-        self.assertEqual(code, 0, payload)
-        scanner.assert_not_called()
-        self.assertTrue(other.exists())
-        self.assertNotIn('cleanup_result', payload)
-        self.assertIn('old', self.git('branch', '--list', 'old'))
-
-    def test_dirty_or_unique_worktree_stays(self):
-        dirty = self.root / 'dirty-tree'
-        unique = self.root / 'unique-tree'
-        self.git('worktree', 'add', '-b', 'dirty-branch', str(dirty))
-        self.git('worktree', 'add', '-b', 'unique-branch', str(unique))
-        (dirty / 'a.txt').write_text('local edit\n')
-        subprocess.run(['git', '-C', str(unique), 'commit', '--allow-empty', '-m', 'only here'],
-                       check=True, capture_output=True)
-        code, payload, _ = self.main('--apply', '--cleanup-report')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(dirty.exists())
-        self.assertTrue(unique.exists())
-        reasons = {Path(item['path']).name: item['reason'] for item in payload['cleanup']}
-        self.assertEqual(reasons['dirty-tree'], 'dirty')
-        self.assertEqual(reasons['unique-tree'], 'unique-commits')
-
-    def test_main_worktree_stays_when_shipping_from_a_linked_tree(self):
-        linked = self.root / 'linked'
-        self.git('worktree', 'add', '-b', 'feature', str(linked))
-        with patch.object(ship, 'scan', return_value=CLEAN):
-            payload = ship.ship(linked, True, [], [])
-        self.assertFalse(payload['blockers'], payload)
-        self.assertTrue((self.repo / '.git').is_dir())
-        self.assertTrue(linked.exists())
-        self.assertTrue((self.repo / 'a.txt').exists())
-
-    def test_failed_push_does_not_remove_a_worktree(self):
-        remote = self.remote()
-        hook = remote / 'hooks' / 'pre-receive'
-        hook.write_text('#!/bin/sh\nexit 1\n')
-        hook.chmod(0o755)
-        other = self.root / 'old-tree'
-        self.git('worktree', 'add', '-b', 'old', str(other))
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload, _ = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 1, payload)
-        self.assertTrue(other.exists())
-        self.assertTrue(any('push failed' in item for item in payload['blockers']))
-
-    def test_recent_worktree_stays(self):
-        other = self.root / 'live-session'
-        self.git('worktree', 'add', '-b', 'live', str(other))
-        with patch.object(ship, 'RECENT_SECONDS', 3600):
-            code, payload, _ = self.main('--apply', '--cleanup-report')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(other.exists())
-        self.assertEqual(payload['cleanup'][0]['reason'], 'recent')
-
-    def test_missing_worktree_is_reported_without_pruning(self):
-        other = self.root / 'old-tree'
-        self.git('worktree', 'add', '-b', 'old', str(other))
-        shutil.rmtree(other)
-        code, payload, _ = self.main('--apply')
-        self.assertEqual(code, 0, payload)
-        self.assertIn('old-tree', self.git('worktree', 'list'))
-        self.assertNotIn('cleanup_result', payload)
-
-    def test_leftover_directory_stays_until_separately_authorized(self):
-        leftover = self.repo / '.worktrees' / 'stale'
-        leftover.mkdir(parents=True)
-        (leftover / 'note.txt').write_text('old\n')
-        trash = self.root / 'trash'
-        code, payload, _ = self.main('--apply')
-        self.assertEqual(code, 0, payload)
-        self.assertTrue(leftover.exists())
-        self.assertEqual((leftover / 'note.txt').read_text(), 'old\n')
-        self.assertFalse(trash.exists())
-        self.assertNotIn('cleanup_result', payload)
+    def test_one_release_at_a_time_across_worktrees(self):
+        self.profile()
+        other = self.root / 'other'
+        self.git('worktree', 'add', '-q', '--detach', str(other))
+        with locked(self.repo), self.assertRaisesRegex(Blocked, 'another release'):
+            release(other)
 
 
-class ReviewSubmissionTests(unittest.TestCase):
-    def test_review_submission_only_in_publish_rows(self):
-        from ship_state import Blocked, commands
-        for flag in ('--submit', 'review-send'):
-            argv, verify = ['asc', flag], ['asc', 'status']
-            row = commands([{'argv': argv, 'verify': verify}], publishing=True)[0]
-            self.assertEqual(row['argv'], argv)
-            with self.assertRaises(Blocked):
-                commands([{'argv': argv}])
-            with self.assertRaises(Blocked):
-                commands([{'argv': verify, 'verify': argv}], publishing=True)
+class ProfileTests(GitFixture):
+    def load(self, text):
+        (self.repo / 'ship.toml').write_text(text)
+        return load_profile(self.repo)
+
+    def test_rejects_unsafe_rows(self):
+        for text, why in (('[[publish]]\nargv=["up"]\n', 'verify'), ('[[checks]]\nargv=["x"]\ncwd="../out"\n', 'escapes'),
+                          ('[[checks]]\nargv=["cat",".env"]\n', 'protected'), ('[[checks]]\nargv=["asc","--submit"]\n', 'publish row'),
+                          ('surprise=1\n', 'unknown'), ('[deploy]\nmode="cloudflare"\n', 'none or command'),
+                          ('[deploy]\nmode="command"\nargv=["x"]\n', 'verify'), ('[[smoke]]\nurl="https://a"\nstatus="200"\n', 'smoke')):
+            with self.subTest(text), self.assertRaisesRegex(Blocked, why):
+                self.load(text)
+
+    def test_submission_is_allowed_where_it_is_verified(self):
+        self.assertTrue(self.load('[[publish]]\nargv=["asc","--submit"]\nverify=["status"]\n')['publish'])
+
+    def test_old_integration_field_and_private_profile_still_load(self):
+        self.assertEqual(self.load('integration="direct"\nmac="Lumen"\n')['publish'][0]['name'], 'Lumen Mac + site')
+        (self.repo / 'ship.toml').unlink()
+        self.assertEqual(load_profile(self.repo), {})
+        state_dir(self.repo).mkdir()
+        (state_dir(self.repo) / 'profile.toml').write_text('[[checks]]\nargv=["true"]\n')
+        self.assertTrue(load_profile(self.repo)['checks'])
+
+    def test_secret_names(self):
+        for name, secret in (('.env', True), ('app/.env.local', True), ('.env.example', False), ('k.p8', True),
+                             ('src/Password.swift', False), ('passwords.csv', True)):
+            self.assertEqual(is_secret(name), secret, name)
+
+    def test_artifact_changes_and_links_are_caught(self):
+        file = self.repo / 'dist/app.js'
+        file.parent.mkdir()
+        file.write_text('first')
+        first = artifact_digests(self.repo, ['dist'])
+        file.write_text('second')
+        self.assertNotEqual(first, artifact_digests(self.repo, ['dist']))
+        (self.repo / 'dist/link').symlink_to('/etc/hosts')
+        with self.assertRaisesRegex(Blocked, 'symlink'):
+            artifact_digests(self.repo, ['dist'])
 
 
-class ScanTests(unittest.TestCase):
-    def test_missing_scanner_blocks(self):
-        with patch.object(ship.shutil, 'which', return_value=None):
-            self.assertFalse(ship.scan(Path('/unused'), 'origin')['ok'])
+class PlanTests(GitFixture):
+    def plan(self, merged=()):
+        def pulls(repo, state):
+            return [{'number': 1, 'headRefOid': s} for s in merged] if state == 'merged' else []
+        with patch.object(ship, 'pull_requests', side_effect=pulls):
+            return '\n'.join(ship.plan(self.repo))
 
-    def test_clean_exit_with_a_logged_error_blocks(self):
-        err = '10:36AM ERR error="stderr is not empty"\n10:36AM INF no leaks found\n'
-        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
-             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', err)):
-            result = ship.scan(Path('/unused'), 'origin')
-        self.assertFalse(result['ok'])
-        self.assertIn('reported an error', result['summary'])
+    def branch(self, name, file, text):
+        self.git('switch', '-qc', name, 'main')
+        sha = self.commit(file, text, push=False)
+        self.git('switch', '-q', 'main')
+        return sha
 
-    def test_clean_exit_with_only_info_logs_passes(self):
-        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
-             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '10:36AM INF no leaks found\n')):
-            self.assertTrue(ship.scan(Path('/unused'), 'origin')['ok'])
+    def test_clean_source_repo(self):
+        text = self.plan()
+        self.assertIn('source only', text)
+        self.assertIn('NEXT: nothing to ship', text)
 
-    def test_scanner_output_is_not_exposed(self):
-        with patch.object(ship.shutil, 'which', return_value='/bin/gitleaks'), \
-             patch.object(ship.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, 'sensitive diagnostic', '')):
-            self.assertNotIn('sensitive diagnostic', str(ship.scan(Path('/unused'), 'origin')))
+    def test_finds_every_kind_of_unlanded_work_without_touching_it(self):
+        self.branch('fresh', 'b.txt', 'b')
+        side = self.root / 'side'
+        self.git('worktree', 'add', '-q', '--detach', str(side))
+        (side / 'loose.txt').write_text('x')
+        (self.repo / '.env').write_text('K=v')
+        before = self.git('status', '--porcelain')
+        text = self.plan()
+        self.assertRegex(text, r'fresh \w{8}: 1 commit')
+        self.assertIn('1 uncommitted file(s), detached', text)
+        self.assertIn('leave out .env', text)
+        self.assertIn('NEXT: land it', text)
+        self.assertEqual(self.git('status', '--porcelain'), before)
+
+    def test_squash_merged_branches_are_not_shipped_again(self):
+        self.branch('squashed', 'b.txt', 'b')
+        self.commit('other.txt', 'x')
+        self.commit('b.txt', 'b')
+        rewritten = self.branch('rewritten', 'c.txt', 'old')
+        self.commit('c.txt', 'new')
+        text = self.plan(merged=[rewritten])
+        self.assertNotIn('rewritten', text)
+        self.assertNotIn('squashed', text)
+        self.assertIn('nothing to ship', text)
+
+    def test_conflicting_branch_is_named(self):
+        self.branch('clash', 'a.txt', 'mine\n')
+        self.commit('a.txt', 'theirs\n')
+        self.assertIn('conflicts with main', self.plan())
+
+    def test_unfinished_branch_is_left_behind_with_a_reason(self):
+        self.git('switch', '-qc', 'half', 'main')
+        (self.repo / 'b.txt').write_text('b')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'WIP: half a feature')
+        self.git('switch', '-q', 'main')
+        text = self.plan()
+        self.assertIn('READY TO LAND\n  nothing', text)
+        self.assertRegex(text, r'LEAVE BEHIND, and say so\n  half: last commit says')
+
+    def test_release_copies_are_not_work(self):
+        path = state_dir(self.repo) / 'validate-ship-1'
+        self.git('worktree', 'add', '-q', '--detach', str(path))
+        (path / 'new.txt').write_text('x')
+        self.assertNotIn('uncommitted', self.plan())
+
+    def test_price_change_asks_for_the_right_checks(self):
+        self.commit('site/index.html', '<a href="/checkout">Pricing</a>\n')
+        self.commit('ship.toml', '[[checks]]\nargv=["true"]\n[[publish]]\nname="Site"\nargv=["up"]\nverify=["ok"]\n')
+        Journal(self.repo).save(landed=self.git('rev-parse', 'HEAD~2'), phase='complete', operations={})
+        text = self.plan()
+        self.assertIn('2 commit(s) landed since', text)
+        self.assertIn('first-visitor test', text)
+        self.assertIn('price check', text)
+        self.assertIn('NEXT: ship.py --landed', text)
+        self.commit('docs/pricing.md', 'price\n')
+        Journal(self.repo).save(landed=self.git('rev-parse', 'HEAD~1'))
+        self.assertNotIn('BEFORE RELEASE', self.plan())
+
+    def test_stopped_release_comes_first(self):
+        self.commit('ship.toml', '[[checks]]\nargv=["true"]\n[[publish]]\nname="TV"\nargv=["up"]\nverify=["ok"]\n')
+        journal = Journal(self.repo)
+        journal.save(landed=self.git('rev-parse', 'HEAD'), phase='releasing', run_id='ship-1')
+        journal.intent('publish-0')
+        text = self.plan()
+        self.assertIn('publish-0 unconfirmed', text)
+        self.assertIn('NEXT: ship.py --resume', text)
+
+    def test_private_file_in_a_public_folder_is_flagged(self):
+        self.commit('wrangler.jsonc', '{"name":"x","assets":{"directory":"./public"}}')
+        self.commit('public/index.html', 'hi')
+        self.assertNotIn('goes public', self.plan())
+        (self.repo / 'public/.dev.vars').write_text('K=v')
+        self.assertIn('public/.dev.vars', self.plan())
 
 
-@unittest.skipUnless(shutil.which('gitleaks'), 'gitleaks not installed')
-class RealScanTests(GitFixture):
-    """The scan covers what the push sends, not history the remote already has."""
-    TOKEN = 'ghp_' + 'Zq7Rk2Lm9Xw4Tb8Nc1Vd6Hf3Jg5Ps0Ya2Ue7Wi'
+class CleanTests(GitFixture):
+    def work_folder(self, name, landed=True):
+        path = self.root / name
+        self.git('worktree', 'add', '-q', '-b', name, str(path))
+        (path / (name + '.txt')).write_text(name)
+        for args in (['add', '.'], ['commit', '-qm', name]):
+            subprocess.run(['git', '-C', str(path), *args], check=True)
+        if landed:
+            self.commit(name + '.txt', name)  # as a squash merge leaves it
+        return path
 
-    def main(self, *argv):
-        with patch.object(ship, 'current_repo', return_value=self.repo), \
-             patch('sys.argv', ['ship.py', *argv]), contextlib.redirect_stdout(io.StringIO()) as output:
-            code = ship.main()
-        return code, json.loads(output.getvalue())
+    def clean(self, idle=0, busy=()):
+        said = []
+        with patch.object(ship, 'pull_requests', return_value=[]), patch.object(ship_clean, 'IDLE', idle), \
+                patch.object(ship_clean, 'busy_folders', return_value=list(busy)):
+            s = ship.look(self.repo)
+            ship_clean.clean_up(self.repo, 'main', s['landed'], s['trees'], said.append)
+        return '\n'.join(said)
 
-    def test_staged_leak_blocks_and_unstages(self):
-        self.remote()
-        (self.repo / 'config.txt').write_text(f'token = "{self.TOKEN}"\n')
-        code, payload = self.main('--apply', '-m', 'x')
-        self.assertEqual(code, 1, payload)
-        self.assertNotIn(self.TOKEN, json.dumps(payload))
-        self.assertEqual(self.git('diff', '--cached', '--name-only'), '')
-        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), '1')
+    def test_only_landed_quiet_folders_go_and_can_come_back(self):
+        done, unlanded, unsaved, private = (self.work_folder(n, n != 'unlanded') for n in ('done', 'unlanded', 'unsaved', 'private'))
+        (unsaved / 'note.txt').write_text('x')
+        (self.repo / '.git/info').mkdir(exist_ok=True)
+        (self.repo / '.git/info/exclude').write_text('*.local\nnode_modules\n')
+        (private / 'notes.local').write_text('only copy')
+        (done / 'node_modules').mkdir()
+        (done / 'node_modules/x').write_text('x')
+        sha = self.git('rev-parse', 'done')
+        said = self.clean()
+        self.assertFalse(done.exists())
+        self.assertTrue(unlanded.exists() and unsaved.exists() and private.exists())
+        self.assertIn('removed 1 merged branch(es): done', said)
+        self.assertIn('kept unsaved: has unsaved edits', said)
+        self.assertIn('kept private: holds a file Git ignores: notes.local', said)
+        self.assertNotIn('unlanded', said)
+        self.assertIn(sha, (state_dir(self.repo) / 'removed-branches.txt').read_text())
 
-    def test_real_commit_hook_added_leak_cannot_reach_remote(self):
-        remote = self.remote()
-        before = self.remote_head(remote)
-        hooks = self.root / 'hooks'
-        hooks.mkdir()
-        hook = hooks / 'pre-commit'
-        hook.write_text('#!/bin/sh\nprintf \'%s\\n\' \'token = "' + self.TOKEN
-                        + '"\' > hook-added.txt\ngit add hook-added.txt\n')
-        hook.chmod(0o755)
-        self.git('config', 'core.hooksPath', str(hooks))
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload = self.main('--apply', '-m', 'fix: a')
-        self.assertEqual(code, 1, payload)
-        self.assertEqual([d['op'] for d in payload['done']], ['commit'])
-        self.assertIn('hook-added.txt', self.git('show', '--name-only', '--format=', 'HEAD'))
-        self.assertEqual(self.remote_head(remote), before)
-        self.assertNotIn(self.TOKEN, json.dumps(payload))
+    def test_folder_in_use_or_used_today_stays(self):
+        path = self.work_folder('done')
+        self.assertIn('used in the last day', self.clean(idle=86400))
+        self.assertIn('in use', self.clean(busy=[path / 'src']))
+        self.assertTrue(path.exists())
 
-    def test_pushed_history_and_ignored_files_do_not_block(self):
-        remote = self.remote()
-        (self.repo / 'old.txt').write_text(f'token = "{self.TOKEN}"\n')
-        self.git('add', 'old.txt')
-        self.git('commit', '-m', 'old leak already on the remote')
-        self.git('push', '-q')
-        (self.repo / '.gitignore').write_text('local/\n')
-        (self.repo / 'local').mkdir()
-        (self.repo / 'local' / 'notes.txt').write_text(f'token = "{self.TOKEN}"\n')
-        (self.repo / 'a.txt').write_text('two\n')
-        code, payload = self.main('--apply', '-m', 'fix: a', 'a.txt')
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.remote_head(remote), self.git('rev-parse', 'HEAD'))
+    def test_current_branch_and_main_stay(self):
+        self.git('switch', '-qc', 'here')
+        self.assertEqual(self.clean(), '')
+
+
+class UndoTests(unittest.TestCase):
+    def test_goes_back_only_when_this_release_is_still_live(self):
+        site = {'kind': 'worker', 'name': 'w', 'before': 'old', 'after': 'new'}
+        state = {'live': 'new'}
+
+        def cf(*args):
+            if args[2] == 'create':
+                state['live'] = json.loads(args[-1])[0]['version_id']
+            return {'deployments': [{'versions': [{'version_id': state['live']}]}]}
+        with patch.object(ship_undo, 'cf', side_effect=cf):
+            self.assertEqual(ship_undo.undo(site), 'old')
+            state['live'] = 'someone-else'
+            with self.assertRaisesRegex(Blocked, 'deployed again'):
+                ship_undo.undo(site)
+            self.assertEqual(state['live'], 'someone-else')
+        for bad in ({}, {**site, 'after': 'old'}, {**site, 'before': ''}):
+            with self.assertRaisesRegex(Blocked, 'no earlier'):
+                ship_undo.undo(bad)
+
+
+class CommandTests(GitFixture):
+    def run_ship(self, *args):
+        return subprocess.run([sys.executable, ship.__file__, *args], cwd=self.repo, capture_output=True, text=True)
+
+    def test_exit_codes_and_old_spelling(self):
+        self.assertEqual(self.run_ship('--all', '--plan-only').returncode, 0)
+        blocked = self.run_ship('--landed')
+        self.assertEqual(blocked.returncode, 1)
+        self.assertIn('BLOCKED: no ship.toml', blocked.stdout)
+        for args in (['--landed', '--plan-only'], ['--landed', 'abc'], ['--supersede'], ['--apply'], ['--submit', '--undo']):
+            self.assertEqual(self.run_ship(*args).returncode, 2, args)
 
 
 if __name__ == '__main__':
