@@ -1,7 +1,17 @@
 {
   "version": 2,
-  "description": "Positive and near-miss negative routing test cases covering all 30 personal skills in cococool13/agent-skills.",
+  "description": "Positive and near-miss negative routing test cases covering all 31 personal skills in cococool13/agent-skills.",
   "cases": [
+    {
+      "prompt": "Glaze this app from its App Store listing through the paywall.",
+      "expected": "glaze",
+      "not_expected": ["ship", "app-upgrade"]
+    },
+    {
+      "prompt": "Punch up the site and sell the product harder. Can we call it the fastest?",
+      "expected": "glaze",
+      "not_expected": ["human-writing", "website-upgrade"]
+    },
     {
       "prompt": "Open Stripe's dashboard in a browser and export this month's invoice CSV.",
       "expected": "agent-browsing",
@@ -45,7 +55,7 @@
     {
       "prompt": "De-AI this personal email draft so it sounds like Cohen without changing the facts.",
       "expected": "human-writing",
-      "not_expected": ["neon-writer", "doc-style"]
+      "not_expected": ["neon-writer", "doc-style", "glaze"]
     },
     {
       "prompt": "Run three first-time visitors in a browser against our preview URL before launch.",
