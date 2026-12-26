@@ -32,12 +32,7 @@ python3 "$HOME/.agents/skills/mac-cleanup/scripts/audit-mac.py" --scope "${SCOPE
 # python3 "$HOME/.agents/skills/mac-cleanup/scripts/audit-mac.py" --scope all --json > /tmp/mac-audit-before.json
 ```
 
-Scope coverage:
-- `projects`: `~/src` disk usage, linked/orphaned worktrees (`~/src/.worktrees/`, `<repo>/.claude/worktrees/`, `~/.t3/worktrees/`, `~/.local/state/ci/worktrees/`), regenerable build caches (`target/`, `build/`, `build-dd/`, `build-rel/`, `.build/`, `.venv/`, `.wrangler/`, custom Xcode DerivedData dirs), and combinable/duplicate folders.
-- `home`: `~/` entry count, phantom/skills-only agent dotfolders (`.kiro`, `.trae`, `.roo`, etc. — keep `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.t3`, `.antigravity`), `.bak*` clutter, `~/Downloads` installers/zips, and AI transcript/cache bloat (`~/.claude/projects`, `~/.codex/sessions`, `~/.grok/sessions`, `~/.t3/{caches,scratch}`).
-- `mac`: `/Volumes/DevCache` usage vs `~/.local/share/devcache.sparseimage` size (`lsof +f -- /Volumes/DevCache`), `~/Library/Developer` (always pass `-x` to `du` so it skips mounted `CoreDevice/DeviceFS`), `MobileBuildMCP`, `CoreSimulator`, `iOS DeviceSupport`, `$TMPDIR` leaked test dirs, orphaned `~/Library/pnpm/store` vs `pnpm store path`, `/opt/homebrew/share/android-commandlinetools`, APFS snapshots (`tmutil listlocalsnapshots /`), `sim-pool/pool.txt` UDID health, swap/RAM hogs, and duplicate running helpers.
-- `organize`: `~/` visible entries, `~/Documents` vs `~/Documents/00-INDEX.md`, `~/Documents/Projects` vs `~/Projects` overlap, dated leftover folders (`*organized*`), empty folders, and `~/Desktop` / `~/Downloads` counts.
-- `verify`: Phase 5 only (read-only verification + stale-symlink repair).
+Then read the requested scopes in [references/scopes.md](references/scopes.md): what each one covers, what to keep, and safe ways to measure it.
 
 ## Phase 2 — Approval gate
 
@@ -61,11 +56,7 @@ Present a concise findings summary (free disk space first, then top GB wins and 
 
 ## Phase 4 — File organization & Spotlight hygiene
 
-- Fold repo deliverables from `~/Documents/Projects/<Repo>` into `~/src/<repo>/docs/deliverables/`.
-- Keep `~/Documents/` to its clean top-level map (`00-INDEX.md`, `Aftersay`, `Archive`, `Career`, `Codex`, `Credentials`, `Personal`, `Projects`, `School`, `TBP`).
-- Keep `~/Desktop/` and `~/Downloads/` at 0 items.
-- Shield cold datasets, benchmarks, review/marketing media directories, `_releases`, and `_archive` with `.metadata_never_index`.
-- Update `~/Documents/00-INDEX.md` and `mecca sync-docs` whenever structure changes.
+Follow [references/organize.md](references/organize.md) when the scope includes organizing files or the folder structure changed.
 
 ## Phase 5 — Mandatory end-to-end verification
 
