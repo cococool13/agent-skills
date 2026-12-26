@@ -1,0 +1,4 @@
+interface:
+  display_name: "Edit the Cut"
+  short_description: "Diagnose pacing, visual continuity, sound and product reveals"
+  default_prompt: "Use $edit-the-cut to review my sequence with sound and test the weakest cut."

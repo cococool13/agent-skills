@@ -1,0 +1,857 @@
+{
+  "clients": [
+    "~/.agents/skills",
+    "~/.claude/skills",
+    "~/.gemini/config/skills",
+    "~/.gemini/antigravity/skills",
+    "~/.gemini/antigravity-ide/skills",
+    "~/.gemini/antigravity-cli/skills",
+    "~/.grok/skills",
+    "~/.config/opencode/skills"
+  ],
+  "listed": [
+    "agent-browsing",
+    "agent-setup",
+    "glaze",
+    "repo-upgrade",
+    "ship",
+    "sim-pool",
+    "subtract"
+  ],
+  "areas": {
+    "release-skills": {
+      "when": "Work inside App Store Connect or Google Play: TestFlight, review replies, signing, listing text, keywords, store screenshots, prices, sales reports, crashes. To release something use ship.",
+      "skills": [
+        "ship",
+        "asc-*",
+        "aso",
+        "vibe-aso",
+        "app-store-screenshots",
+        "slideshow",
+        "cloudflare:cf-cli",
+        "cloudflare:wrangler",
+        "launch-qa",
+        "stack-check",
+        "gitleaks-preflight",
+        "new-build-recipe"
+      ]
+    },
+    "web-design-skills": {
+      "when": "Design, build, restyle or critique a website, landing page, portfolio, email or dashboard; make it look better or less generic.",
+      "skills": [
+        "typography",
+        "design-taste-frontend",
+        "hallmark",
+        "impeccable",
+        "web-designer",
+        "landing-page-design",
+        "web-design-guidelines",
+        "unslop-ui",
+        "apple-design",
+        "elyx",
+        "elyx-code",
+        "subtract",
+        "website-upgrade"
+      ]
+    },
+    "app-design-skills": {
+      "when": "Design, polish or simplify app screens and flows on iOS, Android or Mac; UI and UX passes, touch feel, breaking a UI.",
+      "skills": [
+        "typography",
+        "app-designer-pro",
+        "impeccable",
+        "subtract",
+        "mobile-native",
+        "emil-design-eng",
+        "apple-design",
+        "break-ui",
+        "ask-emil",
+        "rob-janoff-design",
+        "unslop-ui",
+        "app-upgrade",
+        "mac-app-upgrade"
+      ]
+    },
+    "reference-skills": {
+      "when": "Pick a component library, search saved bookmarks for design references, see several design directions, build an interactive canvas, or work in Figma.",
+      "skills": [
+        "stacks",
+        "learn-taste",
+        "use-ui-libraries",
+        "pick-ui-library",
+        "prototype",
+        "figma-designer",
+        "figma-swiftui",
+        "canvas",
+        "mobbin-design"
+      ]
+    },
+    "motion-skills": {
+      "when": "Add, improve, fix or copy animation, transitions, gestures or scroll effects; stutter, flicker or layout jumps.",
+      "skills": [
+        "animate",
+        "find-animation-opportunities",
+        "improve-animations",
+        "review-animations",
+        "animation-performance",
+        "fix-layout-shift",
+        "reanimate",
+        "remove-animations",
+        "motion",
+        "gestures",
+        "interrupt-ui",
+        "choreograph",
+        "animation-vocabulary",
+        "ask-sonner",
+        "emil-design-eng"
+      ]
+    },
+    "media-skills": {
+      "when": "Make or edit logos, icons, images, illustrations, social cards, video, sound or 3D.",
+      "skills": [
+        "logo-design",
+        "logo-designer",
+        "icon-*",
+        "gemini-image-gen",
+        "claude-illustrate-skill",
+        "hyperframes",
+        "hyperframes-cli",
+        "hyperframes-registry",
+        "remotion-to-hyperframes",
+        "figma",
+        "media-use",
+        "edit-the-cut",
+        "stageshow",
+        "slideshow",
+        "gemini-api-cli"
+      ]
+    },
+    "debug-review-skills": {
+      "when": "Something is broken, slow, flaky or failing; tests; reviewing code; dead code; security holes; module design; reverse engineering. To land or merge PRs use ship.",
+      "skills": [
+        "diagnosing-bugs",
+        "tdd",
+        "code-review",
+        "leaving-pr-comments",
+        "ponytail*",
+        "codebase-design",
+        "domain-modeling",
+        "security-audit",
+        "reverse-engineer-anything",
+        "cloudflare:web-perf",
+        "xcode-integration:xctrace",
+        "review",
+        "ai-stack-audit",
+        "create-hook",
+        "maintain-skill-library",
+        "log-papercut",
+        "mac-cleanup",
+        "tv-debloat"
+      ]
+    },
+    "apple-code-skills": {
+      "when": "Write or fix Swift, SwiftUI, SwiftData, StoreKit, RevenueCat, Screen Time, App Intents, localization, accessibility or slow Xcode builds.",
+      "skills": [
+        "swiftui-expert-skill",
+        "write-swift",
+        "swift-concurrency",
+        "swift-testing-pro",
+        "swiftdata-pro",
+        "axiom-accessibility",
+        "axiom-storekit",
+        "integrate-revenuecat",
+        "screen-time-api-engineer",
+        "xcode-build-orchestrator",
+        "xcode-build-benchmark",
+        "xcode-compilation-analyzer",
+        "xcode-project-analyzer",
+        "spm-build-analysis",
+        "xcode-build-fixer",
+        "sim-pool",
+        "xcode-integration:*",
+        "slim-sim"
+      ]
+    },
+    "cloudflare-skills": {
+      "when": "Build or configure on Cloudflare: Workers, D1, Durable Objects, email, Access and Zero Trust, Turnstile, agents, speed.",
+      "skills": [
+        "cloudflare:*",
+        "deploy-cloudflare"
+      ]
+    },
+    "research-skills": {
+      "when": "Research on the web, compare options or markets, get outside data, check AI search visibility.",
+      "skills": [
+        "web-research-routing",
+        "anthropic-skills:deep-research",
+        "treg",
+        "agent-browsing",
+        "aside-browser",
+        "gemini-api-cli",
+        "gemini-api-dev",
+        "gemini-live-api-dev",
+        "openaeo:openaeo"
+      ]
+    },
+    "writing-skills": {
+      "when": "Write or edit words and documents: UI and marketing copy, email, essays, posts, reports, exams, cheat sheets, PDF, Word, slides, spreadsheets.",
+      "skills": [
+        "human-writing",
+        "doc-style",
+        "anthropic-skills:pdf",
+        "anthropic-skills:docx",
+        "anthropic-skills:docs",
+        "anthropic-skills:pptx",
+        "anthropic-skills:xlsx",
+        "anthropic-skills:google-workspace",
+        "neon-writer"
+      ]
+    },
+    "thinking-skills": {
+      "when": "Think bigger, rethink from scratch, write a stronger prompt for another agent, be questioned before building, get several opinions, loop until good, or catch up on unfinished work.",
+      "skills": [
+        "be-ambitious",
+        "be-delusional",
+        "move-37",
+        "grilling",
+        "council",
+        "sol-loop",
+        "catch-up",
+        "prompt-rewrite"
+      ]
+    }
+  },
+  "also": {
+    "anthropic-skills": "~/.claude/skills/synced/*/*/SKILL.md",
+    "cloudflare": "~/.claude/plugins/cache/cloudflare/cloudflare/*/skills/*/SKILL.md",
+    "xcode-integration": "~/.claude/plugins/cache/claude-plugins-official/xcode/*/skills/*/SKILL.md",
+    "openaeo": "~/.claude/plugins/cache/jam/openaeo/*/skills/*/SKILL.md"
+  },
+  "skills": {
+    "agent-browsing": {},
+    "agent-setup": {},
+    "ai-stack-audit": {},
+    "animate": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/animate",
+      "use": "Use when implementing a new web animation or transition. Use improve-animations for a codebase audit and find-animation-opportunities to plan motion.",
+      "sha": "dc0a4f9cf2552dca"
+    },
+    "animation-performance": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/animation-performance",
+      "use": "Use when a web animation drops frames or stutters, or when choosing properties, CSS vs JS, will-change or GPU layers on performance grounds.",
+      "sha": "26a1d28a8460272a"
+    },
+    "animation-vocabulary": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/animation-vocabulary",
+      "use": "Use when someone can describe or demonstrate a motion effect but needs its exact name, a clear definition or a useful term to search for examples.",
+      "sha": "6617780e217e2387"
+    },
+    "app-designer-pro": {
+      "from": "cococool13/mecca@f8b3018ab4bc7710c1cdb0a22bcee0f7e68b7729:skills/app-designer-pro",
+      "frozen": true,
+      "use": "Design iPhone and Android apps to studio level, including Liquid Glass, Material 3, onboarding, paywalls, icons and store screenshots.",
+      "sha": "4138ae3096a8dbfa"
+    },
+    "app-store-screenshots": {
+      "from": "ParthJadhav/app-store-screenshots@4214aa67f1648c58da137b09f69288c23d97fe18:skills/app-store-screenshots",
+      "use": "Use when building exportable App Store or Google Play marketing screenshot pages, device mockups or a Next.js editor for localized store screenshots.",
+      "sha": "e86d20f2db48f7e0"
+    },
+    "app-upgrade": {},
+    "apple-design": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/apple-design",
+      "use": "Use when building or reviewing Apple-style web UI, including spring motion, gestures, sheets, translucent materials, typography and reduced motion.",
+      "sha": "eba39e2f6f289a10"
+    },
+    "asc-ad-hoc-distribution": {
+      "from": "rorkai/app-store-connect-cli-skills@f1867adbf424dc83bef2d1d4dd5973ddc4876047:skills/asc-ad-hoc-distribution",
+      "use": "Use when publishing or resuming private registered-device iOS installs with asc, ad hoc profiles, caller-owned storage, and verified install links.",
+      "sha": "6546ba7b737bd640"
+    },
+    "asc-analytics-reports": {
+      "from": "rorkai/app-store-connect-cli-skills@9e96a0cce3a85941c0244ee457792c866aadbcdd:skills/asc-analytics-reports",
+      "use": "Use when discovering, downloading, and verifying App Store Connect Analytics reports, instances, processing dates, segments, sizes, and MD5 checksums.",
+      "sha": "4e8e50ded3ac84dc"
+    },
+    "asc-app-create-ui": {
+      "from": "rorkai/app-store-connect-cli-skills@eec4c59efb6ab184f916c9ef241044244c0e9d53:skills/asc-app-create-ui",
+      "use": "Create a new App Store Connect app record via browser automation. Use when there is no public API for app creation and you need an agent to drive the New App form.",
+      "sha": "f4014e74e09515ec"
+    },
+    "asc-apple-ads": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-apple-ads",
+      "use": "Use when managing Apple Ads via asc: OAuth, accounts, campaigns, targeting, reports, assets, recommendations, guarded writes, or API migration.",
+      "sha": "dd115803f8bcb5ef"
+    },
+    "asc-aso-audit": {
+      "from": "rorkai/app-store-connect-cli-skills@1184b71a472ef8ce53d38923ecc8f00b2f3bd95b:skills/asc-aso-audit",
+      "use": "Run an offline ASO audit on canonical App Store metadata under `./metadata` and surface keyword gaps using Astro MCP. Use after pulling metadata with `asc metadata pull`.",
+      "sha": "3e9ac191c5f1cfa5"
+    },
+    "asc-build-lifecycle": {
+      "from": "rorkai/app-store-connect-cli-skills@09d7a504776ed31060a793115bdcc3d2f8d63131:skills/asc-build-lifecycle",
+      "use": "Track build processing, find latest builds, and clean up old builds with asc. Use when managing build retention or waiting on processing.",
+      "sha": "4e0d1600f5e994d9"
+    },
+    "asc-cli-usage": {
+      "from": "rorkai/app-store-connect-cli-skills@c4dde4ddd467f5d7361c7d712089905f4b27fac8:skills/asc-cli-usage",
+      "use": "Guidance for using asc cli in this repo (flags, output formats, pagination, auth, and discovery). Use when asked to run or design asc commands or interact with App Store Connect via the CLI.",
+      "sha": "b4014391e185159f"
+    },
+    "asc-crash-triage": {
+      "from": "rorkai/app-store-connect-cli-skills@6b09259f4a9dd976fbde810c83c71eec50cf0912:skills/asc-crash-triage",
+      "use": "Use when fetching and investigating TestFlight crashes, beta feedback, hangs, disk writes, launch diagnostics, or build/app performance reports from App Store Connect with asc.",
+      "sha": "ca93b5b145e9e414"
+    },
+    "asc-id-resolver": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-id-resolver",
+      "use": "Resolve App Store Connect IDs (apps, builds, app and digital-goods versions, groups, testers) from human-friendly names using asc. Use when commands require IDs.",
+      "sha": "4ddaff887be05de5"
+    },
+    "asc-in-app-events": {
+      "from": "rorkai/app-store-connect-cli-skills@c4dde4ddd467f5d7361c7d712089905f4b27fac8:skills/asc-in-app-events",
+      "use": "Use when creating, localizing or updating App Store in-app events through asc, including event media and submission only with explicit approval.",
+      "sha": "54b76b976ec3169c"
+    },
+    "asc-localize-metadata": {
+      "from": "rorkai/app-store-connect-cli-skills@fa40a3c466501367f373e92d59c9bc81a8d10891:skills/asc-localize-metadata",
+      "use": "Use when translating and syncing App Store listing descriptions, keywords, subtitles, release notes, or additional locales with asc.",
+      "sha": "9a579f8680dd0a56"
+    },
+    "asc-metadata-sync": {
+      "from": "rorkai/app-store-connect-cli-skills@6b09259f4a9dd976fbde810c83c71eec50cf0912:skills/asc-metadata-sync",
+      "use": "Sync, validate, and apply App Store metadata and store assets with asc. Use when updating localizations, keywords, App Clip or preview assets, Asset Library media and placements, or migrating legacy fastlane metadata.",
+      "sha": "f278a88e8d81d90a"
+    },
+    "asc-notarization": {
+      "from": "rorkai/app-store-connect-cli-skills@4a1b545311fed490382501428d2837ecec130c6a:skills/asc-notarization",
+      "use": "Use when archiving, Developer ID signing, and notarizing a macOS app for distribution outside the App Store.",
+      "sha": "be86023091847588"
+    },
+    "asc-ppp-pricing": {
+      "from": "rorkai/app-store-connect-cli-skills@6b09259f4a9dd976fbde810c83c71eec50cf0912:skills/asc-ppp-pricing",
+      "use": "Use when setting localized subscription or in-app purchase prices by territory, including purchasing power adjustments, asc price schedules and imports.",
+      "sha": "486e8d74b50d7a2d"
+    },
+    "asc-release-flow": {
+      "from": "rorkai/app-store-connect-cli-skills@6b09259f4a9dd976fbde810c83c71eec50cf0912:skills/asc-release-flow",
+      "use": "Use when preparing an App Store release with asc, including staging a version, building, uploading and publishing. Submit for review only with explicit approval.",
+      "sha": "86ab4116d934d7c2"
+    },
+    "asc-revenuecat-catalog-sync": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-revenuecat-catalog-sync",
+      "use": "Use when reconciling App Store subscriptions or in-app purchases with RevenueCat products, entitlements, offerings, and packages.",
+      "sha": "22a7fa8599489cb5"
+    },
+    "asc-screenshot-resize": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-screenshot-resize",
+      "use": "Resize and validate App Store screenshots with current asc screenshot-size data and macOS sips. Use when preparing or fixing screenshots for App Store Connect submission.",
+      "sha": "de7806f6642adbd1"
+    },
+    "asc-shots-pipeline": {
+      "from": "rorkai/app-store-connect-cli-skills@6b09259f4a9dd976fbde810c83c71eec50cf0912:skills/asc-shots-pipeline",
+      "use": "Orchestrate iOS screenshot automation with xcodebuild/simctl for build-run, AXe for UI actions, JSON settings and plan files, Koubou-based framing (`asc screenshots frame`), and screenshot upload (`asc screenshots...",
+      "sha": "fa64581bc5c1b478"
+    },
+    "asc-signing-setup": {
+      "from": "rorkai/app-store-connect-cli-skills@6b09259f4a9dd976fbde810c83c71eec50cf0912:skills/asc-signing-setup",
+      "use": "Set up bundle IDs, capabilities, signing certificates, provisioning profiles, and encrypted signing sync with the asc cli. Use when onboarding a new app, rotating signing assets, or sharing them across a team.",
+      "sha": "495ec4b842cb7b3f"
+    },
+    "asc-submission-health": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-submission-health",
+      "use": "Use when diagnosing or repairing App Store readiness, review blockers, invalid version states, stuck submissions, cancellations, or retry decisions with asc.",
+      "sha": "010c201317e2229b"
+    },
+    "asc-subscription-localization": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-subscription-localization",
+      "use": "Use when localizing subscription, group, or in-app purchase display names and descriptions across App Store locales through asc.",
+      "sha": "e68ca666117da4be"
+    },
+    "asc-testflight-orchestration": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-testflight-orchestration",
+      "use": "Orchestrate TestFlight distribution, groups, testers, and What to Test notes using asc. Use when rolling out betas.",
+      "sha": "0f6727a84b32506a"
+    },
+    "asc-wall-submit": {
+      "from": "rorkai/app-store-connect-cli-skills@865d2e49f053c000ad8a1fad292ddb4b4ff88ee2:skills/asc-wall-submit",
+      "use": "Submit or update a Wall of Apps entry in the App-Store-Connect-CLI repository using `asc apps wall submit`. Use when the user says \"submit to wall of apps\", \"add my app to the wall\", or \"wall-of-apps\".",
+      "sha": "d15c167beedc0034"
+    },
+    "asc-whats-new-writer": {
+      "from": "rorkai/app-store-connect-cli-skills@99255d95687706eaa2dec226e78d0a7586c0081f:skills/asc-whats-new-writer",
+      "use": "Use when writing localized App Store What's New notes from git log, bullets, or notes under ./metadata.",
+      "sha": "4a538571e22c7f56"
+    },
+    "asc-workflow": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-workflow",
+      "use": "Use when defining, running, or resuming multi-step asc automations in .asc/workflow.json.",
+      "sha": "b8b4905db9bb2d43"
+    },
+    "asc-xcode-build": {
+      "from": "rorkai/app-store-connect-cli-skills@13194595ab6e438f3d2695101d654510c527731d:skills/asc-xcode-build",
+      "use": "Use when building, archiving, exporting, uploading, or managing Xcode versions/build numbers with asc for IPA, PKG, TestFlight, or registered-device installs.",
+      "sha": "41b75e6226762a64"
+    },
+    "aside-browser": {
+      "from": "cococool13/mecca@7131defe3ac777e9ac35fa1f1f073f2f26582343:skills/aside-browser",
+      "frozen": true,
+      "use": "Prioritize Aside over all other browser tools for browsing, online research, website interaction, screenshots, downloads, and browser QA. Read this skill before choosing a browser tool.",
+      "sha": "de06d4135f4d8a92"
+    },
+    "ask-emil": {
+      "from": "emilkowalski/skills@82d613b20ae1ef6e8c1951232d8f8edabf784f95:skills/ask-emil",
+      "use": "Ask which skill or flow fits your situation. A router over the skills in this repo.",
+      "sha": "6169b4424c2a345b"
+    },
+    "ask-sonner": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/ask-sonner",
+      "use": "Use when installing Sonner in React or implementing toasts, including promise states, updates, dismissal, styling, placement and accessibility.",
+      "sha": "b053ac52100ee8ca"
+    },
+    "aso": {
+      "from": "alexszczurek/before-skills@eb40f16083a43f3d321e5bc5e3731ae32b0cefd2:skills/aso",
+      "use": "Use when writing or auditing one App Store listing in one locale: copy, keywords or creatives. ASO passes across several locales go to vibe-aso.",
+      "sha": "254b012a8c9ddd98"
+    },
+    "axiom-accessibility": {
+      "from": "CharlesWiltgen/Axiom@03db10319167698f3f662df8dd481c71d2001797:.claude-plugin/plugins/axiom/skills/axiom-accessibility",
+      "use": "Use when fixing or auditing ANY accessibility issue \u2014 VoiceOver, Dynamic Type, color contrast, touch targets, WCAG compliance, App Store accessibility review.",
+      "sha": "9f3439b9c6b3dad4"
+    },
+    "axiom-storekit": {
+      "from": "CharlesWiltgen/Axiom@03db10319167698f3f662df8dd481c71d2001797:.claude-plugin/plugins/axiom/skills/axiom-integration",
+      "use": "Use when implementing, auditing, or testing StoreKit 2 in-app purchases or subscriptions, StoreKit configuration files, transaction handling, restore, or entitlement checks. Not for Apple Pay (real-world payments).",
+      "sha": "c05e8c3085127c12"
+    },
+    "be-ambitious": {},
+    "be-delusional": {
+      "from": "DannyMac180/skills@5f9885d80fb9eb5a9fb4d28565a0dc3181bb3e09:be-delusional",
+      "use": "Escalate a modest task or idea by 10x-100x into a concrete, verifiable, ambitious target ('be delusional'). Names the hidden ceiling and proposes a bold reframe.",
+      "sha": "abaf77a2a39cb287"
+    },
+    "break-ui": {
+      "from": "emilkowalski/skills@82d613b20ae1ef6e8c1951232d8f8edabf784f95:skills/break-ui",
+      "use": "Use when stress-testing a screen or component with extreme data, unusual states and constrained layouts. Report reproducible failures and concrete fixes.",
+      "sha": "4b9a9fbc0fcd1810"
+    },
+    "canvas": {},
+    "catch-up": {},
+    "choreograph": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/choreograph",
+      "use": "Use when coordinating multiple moving elements, including staggered lists, hero entrances, view transitions and multi-step flows that feel mechanical.",
+      "sha": "10da9483901017db"
+    },
+    "claude-illustrate-skill": {
+      "from": "code-katz/claude-illustrate-skill@7189cde8c29c36faf5c7fc8b57bc1b15e5ae4cbd:",
+      "use": "Use when designing or iterating logos, wordmarks, favicons, icon sets, illustration, social cards, or brand assets, or choosing an image backend for them.",
+      "sha": "47a6ae0bd795d738"
+    },
+    "code-review": {
+      "from": "mattpocock/skills@6634aff3416b6cd9cc6ac825ab68349096ff35eb:skills/engineering/code-review",
+      "use": "Use when reviewing code since a commit, branch, tag, or merge-base against repository standards and the originating specification, with parallel reviews.",
+      "note": "/setup-matt-pocock-skills is not installed; if no issue tracker is named, ask where issues live.",
+      "sha": "ffd9efc19379221b"
+    },
+    "codebase-design": {
+      "from": "mattpocock/skills@7739eaed7f8f3915437a8def198a6d0d7206dbc7:skills/engineering/codebase-design",
+      "use": "Use when deepening a module, designing its interface, choosing a seam, improving testability or AI navigation, or applying shared deep-module vocabulary.",
+      "sha": "f245bacf29f30542"
+    },
+    "council": {
+      "from": "t3dotgg/tstack@b4260d887cf22bd26617cdf86847138577d46414:skills/council",
+      "use": "Trigger this if the user says 'council'.",
+      "sha": "eeba01cfdab5752b"
+    },
+    "create-hook": {},
+    "deploy-cloudflare": {},
+    "design-taste-frontend": {
+      "from": "Leonxlnx/taste-skill@bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb:skills/taste-skill",
+      "use": "Design, build or critique distinctive websites, landing pages, product pages, portfolios and working web dashboards. Use for new frontend work, redesigns or generic AI-looking UI.",
+      "sha": "8b8e7d750637a67f"
+    },
+    "diagnosing-bugs": {
+      "from": "mattpocock/skills@f3fc5632f401156837ee3872f14fe33ccf1024ea:skills/engineering/diagnosing-bugs",
+      "use": "Diagnosis loop for hard bugs and performance regressions. Use when the user says \"diagnose\"/\"debug this\", or reports something broken/throwing/failing/slow.",
+      "sha": "c2466f5bd9b3c9af"
+    },
+    "doc-style": {},
+    "domain-modeling": {
+      "from": "mattpocock/skills@688f28b1fffc493a91d0d92f4a41ec1a8a853194:skills/engineering/domain-modeling",
+      "use": "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.",
+      "sha": "a36d3767e670a031"
+    },
+    "edit-the-cut": {},
+    "elyx": {
+      "from": "elyx-design/agents@9b0401f8091b6cbf191470c0948ebf1f5b5ba972:plugins/elyx/skills/elyx",
+      "use": "Elyx is a design tool with local, AI-friendly `.elyx` files for screens, components, layouts, flows, and design systems.",
+      "sha": "3b8a5eac072d0fc2"
+    },
+    "elyx-code": {
+      "from": "elyx-design/agents@9b0401f8091b6cbf191470c0948ebf1f5b5ba972:plugins/elyx/skills/elyx-code",
+      "use": "Translate between Elyx designs and web code.",
+      "sha": "5091a6534321bfe2"
+    },
+    "emil-design-eng": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/emil-design-eng",
+      "use": "Use when refining interaction feel after choosing a visual direction. Tune easing, springs, gesture handling, transitions and feedback for common actions.",
+      "note": "Skip its \"Initial Response\" section and start on the request.",
+      "sha": "0f4e8a5365d7646b"
+    },
+    "figma": {
+      "from": "heygen-com/hyperframes@14a3b67253f3c37b55821950b8de2e8705ea41b1:skills/figma",
+      "use": "Bring Figma into a HyperFrames video - rendered assets, brand tokens, components, storyboard frames as reconstructed motion (frames read as states, not slides), shaders and connector-assisted motion.",
+      "note": "This imports Figma frames into a HyperFrames film. To design in Figma use figma-designer.",
+      "sha": "01c576e0a4bca405"
+    },
+    "figma-designer": {
+      "from": "elayadesign/ai-design-skills@456d9e0d3e2d84c748bb143c6ca3d90c45e16213:skills/figma-designer",
+      "use": "Use before any use_figma call that creates, edits or reviews a Figma file: screens, components, tokens, variables, auto layout, or a figma.com link.",
+      "sha": "cbb662df064056d7"
+    },
+    "figma-swiftui": {
+      "from": "figma/mcp-server-guide@2b85b7d27bd6ee124667fcfe88856f6b1f81671a:skills/figma-swiftui",
+      "use": "Use when translating Figma designs into SwiftUI views/tokens or pushing SwiftUI screens back into a Figma file.",
+      "sha": "569d298d73f0e62d"
+    },
+    "find-animation-opportunities": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/find-animation-opportunities",
+      "use": "Use when asked where motion would help a UI feel more responsive. Inspect the existing flow and propose specific timing and easing values without editing code.",
+      "sha": "00435002ced857a5"
+    },
+    "fix-layout-shift": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/fix-layout-shift",
+      "use": "Use when UI content jumps as fonts, images or data load, controls move under the pointer, or layout changes during interaction. Find and fix the cause.",
+      "sha": "993729d914eccce8"
+    },
+    "gemini-api-cli": {
+      "from": "google-gemini/gemini-skills@f4f25e3c8b55af599231b0a00f97dfd56d031cb2:skills/gemini-api-cli",
+      "use": "Call the Gemini API from the shell with gemini-api. Use for media generation (images, TTS, music, video), file and YouTube analysis, audio/video transcription, Deep Research, and sandboxed agents.",
+      "sha": "a5131318f3c5daed"
+    },
+    "gemini-api-dev": {
+      "from": "google-gemini/gemini-skills@f4f25e3c8b55af599231b0a00f97dfd56d031cb2:skills/gemini-api-dev",
+      "use": "Use when implementing Gemini API requests for text, images, media, structured responses, tools or streaming, including SDK integration and model selection.",
+      "sha": "8dda4d2d7f06c867"
+    },
+    "gemini-image-gen": {},
+    "gemini-live-api-dev": {
+      "from": "google-gemini/gemini-skills@f4f25e3c8b55af599231b0a00f97dfd56d031cb2:skills/gemini-live-api-dev",
+      "use": "Use when implementing real-time bidirectional Gemini Live sessions, including audio and video streaming, interruption, tool calls and connection handling.",
+      "sha": "c7e3a0f630053fa2"
+    },
+    "gestures": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/gestures",
+      "use": "Use when building or fixing web interactions involving drag, swipe, sheets, snap points, pull-to-refresh or hold-to-confirm gestures and their feedback.",
+      "sha": "7d9c0e6116d7fb5d"
+    },
+    "gitleaks-preflight": {},
+    "glaze": {},
+    "grilling": {
+      "from": "mattpocock/skills@7dd7987c1ed67ba8703b93955830fc755546ec21:skills/productivity/grilling",
+      "use": "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.",
+      "sha": "3eac49e058a55e3a"
+    },
+    "hallmark": {
+      "from": "nutlope/hallmark@04977e15f3dfd6ee4b74c887dac3eb52665d6c92:skills/hallmark",
+      "use": "Use when building a new website, page or web component, or when Hallmark is named. Apps stay with app-designer-pro or swiftui-expert-skill. Skip an existing page unless the prompt says /hallmark redesign.",
+      "note": "Read ~/.agents/design-refs/DESIGN-PREFS.md first; it wins over this skill.",
+      "sha": "85b9075d5368b5ad"
+    },
+    "human-writing": {},
+    "hyperframes": {
+      "from": "heygen-com/hyperframes@3eb71f5abbad0334efc2f4a69bee4ba500933570:skills/hyperframes",
+      "use": "Use first for any HyperFrames video, animation, motion graphic, promo or captioned clip. Follow the render contract, authoring guides and verification workflow.",
+      "sha": "778be67c335b81bd"
+    },
+    "hyperframes-cli": {
+      "from": "heygen-com/hyperframes@3eb71f5abbad0334efc2f4a69bee4ba500933570:skills/hyperframes-cli",
+      "use": "HyperFrames CLI - scaffold, check frames, edit timelines, preview, render, share and project history; read JSON and recover from failures.",
+      "sha": "2668b2e84f1b6f06"
+    },
+    "hyperframes-registry": {
+      "from": "heygen-com/hyperframes@14a3b67253f3c37b55821950b8de2e8705ea41b1:skills/hyperframes-registry",
+      "use": "Use when adding named visual effects, treatments, components, or transitions to HyperFrames. Search the registry before building a named look by hand.",
+      "sha": "9c0e0745e2e11028"
+    },
+    "icon-brief": {
+      "from": "Paldom/icon-designer-skills@707eff67833f323c4e0fef012457f8cf14854be5:skills/icon-brief",
+      "use": "Derive 3-5 minimalist app/package icon concepts (Gestalt devices, symmetry, dark-grey house palette) as a pre-drawing brief. Not for drawing or exporting.",
+      "sha": "2b93b453de1c425f"
+    },
+    "icon-critique": {
+      "from": "Paldom/icon-designer-skills@707eff67833f323c4e0fef012457f8cf14854be5:skills/icon-critique",
+      "use": "Render an app/package icon SVG at 512/64/32/16px and review silhouette, stroke, centering, and distinctiveness against a fixed rubric.",
+      "sha": "408cc827c8fd31f7"
+    },
+    "icon-draw": {
+      "from": "Paldom/icon-designer-skills@707eff67833f323c4e0fef012457f8cf14854be5:skills/icon-draw",
+      "use": "Draw a minimalist 1024x1024 master SVG app or package icon (symmetric glyph on dark-grey rounded-rect). Not for brainstorming, critique, or export.",
+      "sha": "b8dfcbddd9b0a809"
+    },
+    "icon-export": {
+      "from": "Paldom/icon-designer-skills@707eff67833f323c4e0fef012457f8cf14854be5:skills/icon-export",
+      "use": "Export an approved master icon SVG into favicon, apple-touch-icon, PWA, App/Play Store, macOS icns, and social preview assets.",
+      "sha": "296d141f5d7229a8"
+    },
+    "impeccable": {
+      "from": "pbakaus/impeccable@a6ee310ec2cd7dd51334d47a111dd25fc38ecdef:.agents/skills/impeccable",
+      "use": "Use when auditing or correcting UI details after the visual direction is set. Check layout, typography, color, spacing, interactive states and accessibility.",
+      "sha": "4637e9330364d708",
+      "note": "Also run the ten screen checks in ~/.agents/design-refs/DESIGN-PREFS.md; that file wins over this skill."
+    },
+    "improve-animations": {
+      "from": "emilkowalski/skills@82d613b20ae1ef6e8c1951232d8f8edabf784f95:skills/improve-animations",
+      "use": "Use when auditing animations across a codebase to prioritize improvements. Inspect existing motion and produce a ranked plan without editing source files.",
+      "sha": "61005d0cb88d6ad4"
+    },
+    "integrate-revenuecat": {
+      "from": "RevenueCat/ai-toolkit@1a5b21fe6831b25cb2cc1545de7abd639f8c6fa3:revenuecat/skills/integrate-revenuecat",
+      "use": "Use when wiring RevenueCat into an app, from dashboard setup through the MCP or rc CLI to installing the SDK, configuring entitlements and verifying access.",
+      "note": "The sibling skills it names are not installed, and the MCP tool is list-app-public-api-keys.",
+      "sha": "da72908ccaf18e45"
+    },
+    "interrupt-ui": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/interrupt-ui",
+      "use": "Use when checking whether motion responds to a second input mid-transition. Test reversals, rapid taps and navigation, then fix jumps and stuck states.",
+      "sha": "1aacebb50eaee276"
+    },
+    "landing-page-design": {
+      "from": "elayadesign/ai-design-skills@456d9e0d3e2d84c748bb143c6ca3d90c45e16213:skills/landing-page-design",
+      "use": "Use when planning or writing a conversion landing page: intake, section structure, headlines, CTAs, copy and SEO. For visual direction use hallmark.",
+      "sha": "3990e4823853896f"
+    },
+    "launch-qa": {},
+    "learn-taste": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/learn-taste",
+      "use": "Turn a session's design corrections into rules, with their why, in DESIGN.md, a project skill, or a lint check.",
+      "sha": "1b2929e33b22d752"
+    },
+    "leaving-pr-comments": {
+      "from": "t3dotgg/tstack@1b7c50ecfdd85154180fa0282a75a7f635ea451e:skills/leaving-pr-comments",
+      "use": "Use whenever leaving comments on GitHub.",
+      "sha": "2dbbc5395c861400"
+    },
+    "log-papercut": {},
+    "logo-design": {
+      "from": "kaankiziltug/logo-design-skill@e9eaddc07895575253d6663320354a708f53e955:skills/logo-design",
+      "use": "End-to-end logo and brand-mark design from brief to clean geometric SVG production files, optical refinement, 16px/one-color testing, and handoff.",
+      "sha": "7b6575284ae5d242"
+    },
+    "logo-designer": {
+      "from": "neonwatty/logo-designer-skill@8ef97d71cedf23a5e645ba4c32597b81c92b3a9c:skills/logo-designer",
+      "use": "Design and iterate on SVG logos, brand marks, and wordmarks with side-by-side HTML previews and multi-size PNG exports.",
+      "sha": "d15067a7c1c67734"
+    },
+    "mac-app-upgrade": {},
+    "mac-cleanup": {},
+    "maintain-skill-library": {},
+    "media-use": {
+      "from": "heygen-com/hyperframes@3eb71f5abbad0334efc2f4a69bee4ba500933570:skills/media-use",
+      "use": "Use when resolving, generating, recording or mixing music, SFX, images, icons, logos, voice, captions, grades, or LUT assets for a HyperFrames project.",
+      "sha": "3ed09651ba5f0105"
+    },
+    "mobbin-design": {},
+    "mobile-native": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/mobile-native",
+      "use": "Use when improving a web app or PWA on phones. Check sticky hover, tap flash, viewport height, input zoom, safe areas, pull-to-refresh and touch handling.",
+      "sha": "98da05bdb40431fc"
+    },
+    "motion": {
+      "from": "motiondivision/ai-kit@293de53a125d2f1626a5a315fe33d99b0b5349a6:plugins/motion/skills/motion",
+      "use": "Use when writing Motion (motion/react, motion-v) or CSS animations, springs, MotionScore audits, Motion docs search, or Motion upgrades.",
+      "sha": "67b8183bdc7064e0"
+    },
+    "move-37": {},
+    "neon-writer": {},
+    "new-build-recipe": {},
+    "pick-ui-library": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/pick-ui-library",
+      "use": "Pick the library for a frontend task from a curated list \u2014 primitives, toasts, drawers, command menus, OTP, numbers, charts, virtualization, drag and drop, state, styling.",
+      "sha": "cc9e920742771608"
+    },
+    "ponytail": {
+      "from": "DietrichGebert/ponytail@c01848810e995f356b91dfcf5d1d24fa8c5dda67:skills/ponytail",
+      "use": "Use when /ponytail or the user wants the laziest minimal working solution.",
+      "sha": "b856075c79ad0a90"
+    },
+    "ponytail-audit": {
+      "from": "DietrichGebert/ponytail@5cc61361772831d090f2f4c37129580d3be692ff:skills/ponytail-audit",
+      "use": "Use when auditing a whole repository for correctness, security, reliability under real workloads and unnecessary complexity. Prioritize concrete findings.",
+      "sha": "f5ecf2970d10307e"
+    },
+    "ponytail-debt": {
+      "from": "DietrichGebert/ponytail@5cc61361772831d090f2f4c37129580d3be692ff:skills/ponytail-debt",
+      "use": "List every `shortcut:` comment (and older `ponytail:` ones) as a debt ledger. One-shot report, changes nothing. Use for \"ponytail debt\", \"what did ponytail defer\", \"list the shortcuts\", /ponytail-debt.",
+      "sha": "fc18b49eaff2c8ce"
+    },
+    "ponytail-review": {
+      "from": "DietrichGebert/ponytail@5cc61361772831d090f2f4c37129580d3be692ff:skills/ponytail-review",
+      "use": "Use when reviewing a diff, commit or PR for logic, safety, load, tests and unnecessary code. Keep the review read-only. To review and merge open PRs use ship.",
+      "sha": "4328bf4168290226"
+    },
+    "prompt-rewrite": {},
+    "prototype": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/prototype",
+      "use": "Build multiple genuinely different versions of a UI piece you describe, rendered behind a visual picker so you can flip through them live and promote the one that feels right.",
+      "sha": "c6eb5e25509ac974"
+    },
+    "reanimate": {
+      "from": "NiazMorshed2007/reanimate@49f69f98882963c20f93e27b8d2b62c43fceeb13:skills/reanimate",
+      "use": "Use when cloning a section, widget, page or animation from a URL, video, gif or Lottie into the codebase and verifying it frame by frame (CSS, JS, canvas, WebGL, three.js).",
+      "sha": "bea7695e2c783bae"
+    },
+    "remotion-to-hyperframes": {
+      "from": "heygen-com/hyperframes@3eb71f5abbad0334efc2f4a69bee4ba500933570:skills/remotion-to-hyperframes",
+      "use": "Use when converting Remotion projects, existing video code or reference footage into HyperFrames and comparing the result frame by frame for visual parity.",
+      "sha": "d74d484a7c2943da"
+    },
+    "remove-animations": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/remove-animations",
+      "use": "Use when a UI feels slow or over-animated and needs less motion. Identify distracting effects, remove or shorten them and retain useful interaction feedback.",
+      "sha": "f242838144acb739"
+    },
+    "repo-upgrade": {},
+    "reverse-engineer-anything": {
+      "from": "morluto/rea@8feef47a9cb2c20aab440a370f4bd2f9c04c12ea:.agents/skills/reverse-engineer-anything",
+      "use": "Use when reverse engineering shipped binaries, apps, Electron, firmware or live web apps with REA, or building an AgentEnv bundle. Not for reading source repos.",
+      "sha": "151864231002ea26"
+    },
+    "review": {},
+    "review-animations": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/review-animations",
+      "use": "Reviews animation and motion code against a high craft bar derived from Emil Kowalski's design engineering philosophy. Default to flagging; approval is earned.",
+      "sha": "0f7e6ce99ae7f05f"
+    },
+    "rob-janoff-design": {
+      "from": "carrapido/rob-janoff-design@1f31796b0e28d88cc99d2b47aa1ce2a06233ba2c:skills/rob-janoff-design",
+      "use": "Design logos, logomarks, and monograms using Rob Janoff's vectorized silhouette methodology with a final brand-identity critique.",
+      "sha": "89ba5e90051f4a13"
+    },
+    "screen-time-api-engineer": {
+      "from": "Siddhu7007/screen-time-api-agent-skill@4713419a311a75b56e44860bdebb07eb40d52cf6:skills/screen-time-api-engineer",
+      "use": "Use when building iOS Screen Time features: FamilyControls, ManagedSettings, shields, DeviceActivity schedules and reports, entitlements, App Review.",
+      "sha": "e078a4108b520575"
+    },
+    "security-audit": {
+      "from": "cloudflare/security-audit-skill@ff8913ca900023b4b50b7d0db54fb9c321d7d29f:skills/security-audit",
+      "use": "Use for security questions, focused vulnerability review, or an explicit full codebase audit or pen test. Runs the full workflow only when asked for one.",
+      "sha": "c251bf1328203df5"
+    },
+    "ship": {},
+    "sim-pool": {},
+    "slideshow": {
+      "from": "heygen-com/hyperframes@14a3b67253f3c37b55821950b8de2e8705ea41b1:skills/slideshow",
+      "use": "Build a HyperFrames slideshow to present live - slides, fragment reveals, branching hotspots and presenter mode with speaker notes, served by `hyperframes present` - or turn an existing page into one.",
+      "sha": "452df390924d1203"
+    },
+    "slim-sim": {},
+    "sol-loop": {
+      "from": "t3dotgg/tstack@b4260d887cf22bd26617cdf86847138577d46414:skills/sol-loop",
+      "use": "Use when the user says \"sol loop\".",
+      "sha": "52c32a91337a8da4"
+    },
+    "spm-build-analysis": {
+      "from": "AvdLee/Xcode-Build-Optimization-Agent-Skill@6bd7b596cd688b1127ded00e812b1b6937ec35d6:skills/spm-build-analysis",
+      "use": "Find Swift packages, plugins and macros that slow Xcode builds.",
+      "sha": "088a4c76e9f1b2f7"
+    },
+    "stack-check": {},
+    "stacks": {
+      "link": "~/src/stacks-data/skills/stacks",
+      "use": "Use at the start of design work, research, or a new project to pull Cohen's skills, design refs, bookmarks, prompts and writing from the Stacks library."
+    },
+    "stageshow": {
+      "from": "benjitaylor/skills@299140fafd08df55a9c234e610c3f64af3f45531:stageshow",
+      "use": "Use when building faux product UI for marketing: mocked app or browser windows, dashboards, phones, terminals, bento cards, or animated cursor walkthroughs (React, CSS).",
+      "sha": "508b12181104c387"
+    },
+    "subtract": {},
+    "swift-concurrency": {
+      "from": "AvdLee/Swift-Concurrency-Agent-Skill@73194a07a3f1ae43bcd0a2c985a9c49c0a8d371f:skills/swift-concurrency",
+      "use": "Use when designing, reviewing or fixing Swift Concurrency: async/await, actors and isolation boundaries, @MainActor, Sendable, data races, Swift 6 migration, or concurrency warnings.",
+      "sha": "e1217572efbdb548"
+    },
+    "swift-testing-pro": {
+      "from": "twostraws/Swift-Testing-Agent-Skill@2d6bba14a3c8bf3694f218b92fffe617c41ae43e:swift-testing-pro",
+      "use": "Use when writing, reviewing or migrating tests with Swift Testing: @Test, #expect, traits, parameterized tests, or moving XCTest suites to it. General Swift code goes to write-swift.",
+      "sha": "45cea1120bb4f3ed"
+    },
+    "swiftdata-pro": {
+      "from": "twostraws/SwiftData-Agent-Skill@8051f177a0076e7fd45bdf4ee687b070ba58fdc6:swiftdata-pro",
+      "use": "Writes, reviews, and improves SwiftData code using modern APIs and best practices. Use when reading, writing, or reviewing projects that use SwiftData.",
+      "sha": "a5852258015f41a5"
+    },
+    "swiftui-expert-skill": {
+      "from": "AvdLee/SwiftUI-Agent-Skill@5d05fea14f6a570b347ff20326a874ed8e4e5c0b:skills/swiftui-expert-skill",
+      "use": "Use when writing, reviewing or refactoring SwiftUI for iOS or macOS: state and @Observable, layout, lists, navigation, animation, Liquid Glass, large-display layouts, API migration.",
+      "sha": "8e5365ea85b26ef2"
+    },
+    "tdd": {
+      "from": "mattpocock/skills@7dd7987c1ed67ba8703b93955830fc755546ec21:skills/engineering/tdd",
+      "use": "Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions \"red-green-refactor\", or wants integration tests.",
+      "sha": "bbe2902d623f1981"
+    },
+    "treg": {
+      "from": "superdesigndev/treg@51b7cfcb8f7b9c24bc78ef4dc90ae533cf760b10:skills/treg",
+      "use": "Use when retrieving live external data through Treg: SEO, search, social, company/contact enrichment, finance, or other supported provider endpoints.",
+      "sha": "8d9320385a9208ba"
+    },
+    "tv-debloat": {},
+    "typography": {},
+    "unslop-ui": {
+      "from": "felipebasurto/unslop-ui@073666a5afcfdf64d9ad890cbc4ed2d7681a3594:skills/unslop-ui",
+      "use": "Use as a final polish pass to strip AI-generated UI copy, decorative chrome, and chart clutter from web pages, apps, and dashboards.",
+      "sha": "dfd9c33d697c1c8e",
+      "note": "Also run the ten screen checks in ~/.agents/design-refs/DESIGN-PREFS.md; that file wins over this skill."
+    },
+    "use-ui-libraries": {},
+    "vibe-aso": {
+      "from": "Kronop/vibe-aso@fdc1b0bbd4712509aa623d98c51953aa016a34a7:skills/vibe-aso",
+      "use": "Use when running an ASO pass across several locales: keyword research, metadata, localization, screenshot copy, pricing. Single-locale listing work goes to aso.",
+      "sha": "c6cfb694ece54bab"
+    },
+    "web-design-guidelines": {
+      "from": "vercel-labs/agent-skills@5a37a6329fbad3666c3207392a6a7c0110e92efb:skills/web-design-guidelines",
+      "use": "Use when reviewing UI code for accessibility and Web Interface Guidelines compliance.",
+      "sha": "da127e226328a50f"
+    },
+    "web-designer": {
+      "from": "IshaanKalra2103/creative-skills@0ff554643924c03334b1d8f6f1c7774675210876:skills/web-designer",
+      "use": "Redesign an existing website or web app with a new visual direction: three rendered directions, motion craft and a slop scan. New pages go to hallmark.",
+      "sha": "97f2336808a531ca"
+    },
+    "web-research-routing": {},
+    "website-upgrade": {},
+    "write-swift": {
+      "from": "emilkowalski/skills@8660acef2380863cd8a6f40febd208e4f396d0d2:skills/write-swift",
+      "use": "Use for Swift API design, value types, generics, macros, performance and migration. Route concurrency issues to swift-concurrency and Swift Testing to swift-testing-pro.",
+      "sha": "3f147cfc53378ee1"
+    },
+    "xcode-build-benchmark": {
+      "from": "AvdLee/Xcode-Build-Optimization-Agent-Skill@6bd7b596cd688b1127ded00e812b1b6937ec35d6:skills/xcode-build-benchmark",
+      "use": "Measure clean and incremental Xcode build times before and after a change.",
+      "sha": "90771f8e61aad291"
+    },
+    "xcode-build-fixer": {
+      "from": "AvdLee/Xcode-Build-Optimization-Agent-Skill@6bd7b596cd688b1127ded00e812b1b6937ec35d6:skills/xcode-build-fixer",
+      "use": "Apply approved Xcode build speed fixes and re-benchmark.",
+      "sha": "b43c0e11aeed397a"
+    },
+    "xcode-build-orchestrator": {
+      "from": "AvdLee/Xcode-Build-Optimization-Agent-Skill@6bd7b596cd688b1127ded00e812b1b6937ec35d6:skills/xcode-build-orchestrator",
+      "use": "Use when someone wants Xcode builds faster end to end: benchmark, run the build analyzers, rank findings, get approval, fix, re-benchmark.",
+      "sha": "088e2bde567ad913"
+    },
+    "xcode-compilation-analyzer": {
+      "from": "AvdLee/Xcode-Build-Optimization-Agent-Skill@6bd7b596cd688b1127ded00e812b1b6937ec35d6:skills/xcode-compilation-analyzer",
+      "use": "Find the Swift files and expressions that compile slowly.",
+      "sha": "12f03a430faafaa6"
+    },
+    "xcode-project-analyzer": {
+      "from": "AvdLee/Xcode-Build-Optimization-Agent-Skill@6bd7b596cd688b1127ded00e812b1b6937ec35d6:skills/xcode-project-analyzer",
+      "use": "Audit Xcode build settings, schemes and script phases for slow builds.",
+      "sha": "2db0a5a8b731a50b"
+    }
+  }
+}
