@@ -21,7 +21,7 @@ import tomllib
 import uuid
 
 from ship_undo import live, site_of, undo
-from ship_state import Blocked, Journal, contained, git, is_secret, load_profile, locked, state_dir
+from ship_state import Blocked, Journal, contained, git, is_secret, load_profile, locked, public_mark, state_dir
 
 # After a step succeeds, its provider may need time to show the new version.
 SETTLE_SECONDS = 600
@@ -155,6 +155,15 @@ def is_store(row: dict) -> bool:
         and 'ship_mac.py' not in ' '.join(row['argv'])
 
 
+def is_mac(row: dict) -> bool:
+    return any(a.endswith('/ship_mac.py') for a in row['argv'])
+
+
+def went_public(journal: Journal) -> bool:
+    """ship_mac.py leaves this mark just before its first public write. Building and signing stay on this Mac."""
+    return public_mark(journal.path.parent, journal.data['run_id']).exists()
+
+
 def minutes(seconds: float) -> str:
     return f'{seconds:.0f} s' if seconds < 90 else f'{seconds / 60:.0f} min'
 
@@ -200,6 +209,9 @@ def run_step(checkout: Path, row: dict, journal: Journal, name: str, say):
         try:
             return confirmed(checkout, row, journal, name)
         except Blocked:
+            if is_mac(row) and not went_public(journal):
+                journal.forget(name)
+                raise Blocked(f'{label} {result} before anything went public. Fix the cause; --resume runs it again. Log: {log}')
             site = journal.data.get('site') or {}
             if name == 'deploy' and site.get('before') and live(site) == site['before']:
                 journal.forget(name)
@@ -346,10 +358,25 @@ def reusable(repo: Path, sha: str, argv: list[str]) -> bool:
             return False
     elif argv != ['ci', 'check']:
         return False
+    if subprocess.run(['git', '-C', str(repo), 'grep', '-qF', 'ci status', sha, '--', 'scripts'], capture_output=True).returncode != 1:
+        return False  # Pivot's publisher wants a receipt for the landed commit itself, so make one
     try:
-        return subprocess.run(['ci', 'status', sha], cwd=repo, capture_output=True, timeout=30).returncode == 0
+        return any(subprocess.run(['ci', 'status', rev], cwd=repo, capture_output=True, timeout=30).returncode == 0
+                   for rev in same_files(repo, sha))
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def same_files(repo: Path, sha: str):
+    """The landed commit, then the PR head it was squashed from. `ci ship` keeps its receipt under the head."""
+    yield sha
+    found = subprocess.run(['gh', 'api', f'repos/{{owner}}/{{repo}}/commits/{sha}/pulls', '--jq', '.[].head.sha'],
+                           cwd=repo, capture_output=True, text=True, timeout=30, env=ENV)
+    trees = lambda *revs: subprocess.run(['git', '-C', str(repo), 'rev-parse', *(r + '^{tree}' for r in revs)],
+                                         capture_output=True, text=True).stdout.split()
+    for head in found.stdout.split() if not found.returncode else []:
+        if len(pair := trees(sha, head)) == 2 and pair[0] == pair[1]:
+            yield head
 
 
 def clean(checkout: Path, sha: str) -> bool:
@@ -532,10 +559,35 @@ def slot(say):
             handle.close()
 
 
+@contextmanager
+def clean_copy(repo: Path, say):
+    """ci ship refuses a folder with unsaved edits. Land the branch from a second folder and leave the edits alone."""
+    branch = git(repo, 'branch', '--show-current')
+    count = len(git(repo, 'status', '--porcelain').splitlines())
+    if not count or not branch:
+        yield repo
+        return
+    copy, tip = state_dir(repo) / 'validate-land', git(repo, 'rev-parse', 'HEAD')
+    if copy.exists():
+        git(repo, 'worktree', 'remove', '--force', str(copy))
+    git(repo, 'worktree', 'add', '--force', str(copy), branch)
+    say(f'  {count} unsaved file(s) stay here and are not shipped')
+    try:
+        yield copy
+    finally:
+        after = git(copy, 'rev-parse', 'HEAD')
+        git(repo, 'worktree', 'remove', '--force', str(copy))
+        # ci ship may have merged main into the branch. This folder still holds the old files, so point it back.
+        # A commit someone else made in the meantime is not a merge; leave the branch alone then.
+        if after != tip and not git(repo, 'rev-list', '--first-parent', '--no-merges', f'{tip}..{after}'):
+            git(repo, 'update-ref', 'refs/heads/' + branch, tip, after)
+
+
 def land_checked(repo: Path, say) -> str:
     """ci ship exits zero even for merge-pending. Its commit_sha is the PR head, not the squash."""
     say('Checking and landing with ci ship')
-    result = subprocess.run(['ci', 'ship', '--json'], cwd=repo, text=True, stdout=subprocess.PIPE, env=ENV)
+    with clean_copy(repo, say) as source:
+        result = subprocess.run(['ci', 'ship', '--json'], cwd=source, text=True, stdout=subprocess.PIPE, env=ENV)
     if result.returncode:
         raise Blocked('ci ship failed; inspect CI and the PR before retrying')
     try:

@@ -179,6 +179,32 @@ class ReleaseTests(GitFixture):
             self.assertEqual(Journal(self.repo).read()['landed'], sha)
             self.assertEqual(self.actions().count('worker'), 1)
 
+    def test_unsaved_edits_stay_behind_when_landing(self):
+        self.profile()
+        self.git('remote', 'set-url', 'origin', str(self.root / 'remote.git'))
+        self.git('switch', '-qc', 'fix')
+        tip = self.commit('fix.txt', push=False)
+        (self.repo / 'a.txt').write_text('mine\n')
+        original = subprocess.run
+
+        def ci(argv, **kw):
+            if argv != ['ci', 'ship', '--json']:
+                return original(argv, **kw)
+            copy = kw['cwd']
+            self.assertEqual(original(['git', 'status', '--porcelain'], cwd=copy, capture_output=True, text=True).stdout, '')
+            for args in (['commit', '-q', '--allow-empty', '-m', 'main moved'], ['push', '-q', 'origin', 'HEAD:main']):
+                original(['git', *args], cwd=copy, check=True)
+            original(['git', 'reset', '-q', '--hard', tip], cwd=copy, check=True)
+            original(['git', 'merge', '-q', '--no-ff', '--no-edit', 'origin/main'], cwd=copy, check=True)
+            original(['git', 'push', '-q', 'origin', 'HEAD:main'], cwd=copy, check=True)
+            head = original(['git', 'rev-parse', 'HEAD'], cwd=copy, capture_output=True, text=True).stdout.strip()
+            return subprocess.CompletedProcess(argv, 0, json.dumps(dict(action='merged', dry_run=False, commit_sha=head)))
+        with patch.object(subprocess, 'run', side_effect=ci):
+            self.assertEqual(self.go(land=True), 0)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), tip)
+        self.assertEqual(self.git('status', '--porcelain'), 'M a.txt')
+        self.assertEqual((self.repo / 'a.txt').read_text(), 'mine\n')
+
     def test_releases_in_order_then_only_rechecks(self):
         sha = self.profile()
         self.assertEqual(self.go(), 0)
@@ -398,6 +424,32 @@ class ReleaseTests(GitFixture):
         with patch.object(ship_release, 'reusable', return_value=True):
             self.assertEqual(self.go(), 0)
         self.assertIn('already passed when it landed', '\n'.join(self.said))
+
+    def squashed(self, same=True, script=''):
+        """A PR head with a receipt, squashed onto main under a new SHA."""
+        self.commit('ci.toml', '[[stages]]\nname="test"\ncmd="just check"\n')
+        if script:
+            self.commit('scripts/publish.sh', script)
+        head = self.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'head')
+        landed = self.git('commit-tree', 'HEAD^{tree}' if same else 'HEAD~1^{tree}', '-p', 'HEAD', '-m', 'squash')
+        original = subprocess.run
+        def tools(argv, **kw):
+            if argv[0] == 'gh':
+                return subprocess.CompletedProcess(argv, 0, head + '\n', '')
+            if argv[0] == 'ci':
+                return subprocess.CompletedProcess(argv, 0 if argv[2] == head else 2)
+            return original(argv, **kw)
+        with patch.object(subprocess, 'run', side_effect=tools):
+            return ship_release.reusable(self.repo, landed, ['ci', 'check'])
+
+    def test_receipt_survives_a_squash_merge(self):
+        self.assertTrue(self.squashed())
+
+    def test_receipt_for_other_files_does_not_count(self):
+        self.assertFalse(self.squashed(same=False))
+
+    def test_publisher_that_reads_the_landed_receipt_still_gets_one(self):
+        self.assertFalse(self.squashed(script='ci status "$sha"\n'))
 
     def test_receipt_is_not_reused_when_the_check_builds_what_ships(self):
         self.profile(checks='["just","check"]', extra='artifacts=["a.txt"]\n')
@@ -696,7 +748,7 @@ class PlanTests(GitFixture):
         self.assertRegex(text, r'fresh \w{8}: 1 commit')
         self.assertIn('1 uncommitted file(s), detached', text)
         self.assertIn('leave out .env', text)
-        self.assertIn('NEXT: land it', text)
+        self.assertIn("NEXT: commit this chat's edits, then ci ship", text)
         self.assertEqual(self.git('status', '--porcelain'), before)
 
     def test_squash_merged_branches_are_not_shipped_again(self):
