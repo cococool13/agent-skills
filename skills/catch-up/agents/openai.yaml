@@ -1,0 +1,4 @@
+interface:
+  display_name: "Catch Up"
+  short_description: "Review open and archived sessions against current work"
+  default_prompt: "Use $catch-up to review all my sessions and list what still needs attention and what is ready to archive."

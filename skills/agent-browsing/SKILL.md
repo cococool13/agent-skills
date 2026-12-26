@@ -16,7 +16,7 @@ Cohen's agents share one unified setup on this Mac: **Aside** (`aside`) comes fi
 | Gmail, Docs, Sheets, Slack, Notion, LinkedIn, YouTube | Aside built-in site skills inside `aside repl` / `aside exec` | `aside skills list` |
 | Native macOS app GUI automation | `aside-computer-use` MCP `repl` (`computer.getApp(...)`) | `aside-browser` |
 
-- Plain static docs or an unauthenticated API: `curl` or web fetch is fine.
+- Public web search, scraping, docs, PDFs, or site crawls: use **`webd`** (`web_research`, `web_fetch`, `web_search`, `web_crawl`, `web_cache_query`) first — never `curl` or built-in fetch when `webd` is available.
 - For any real web page (logged-in, interactive, JS-rendered, screenshots, DevTools/CDP), use **Aside** (`aside exec`, `aside repl`, or the `aside` MCP server).
 - For any native Mac app GUI, use **Aside Computer Use** (`aside-computer-use` MCP).
 - Do not use Ardia, `cua-driver`, ego lite (`ego-browser`), Lightpanda (`agent-browser`), OpenCode Browse (`browse`), Playwright, Chrome, `@playwright/mcp`, `chrome-devtools-mcp`, or Claude in Chrome unless Cohen explicitly asks for them.
