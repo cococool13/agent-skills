@@ -37,7 +37,7 @@ timeout = 3600
 
 - **Commands** are lists run without a shell, in a clean checkout of the landed commit. `cwd` is relative to it. `{sha}`, `{run_id}` and `{helper}` (the ship scripts folder) are filled in.
 - **`verify`** only reads. It prints one JSON object with the exact `sha` and `"deployed": true` (deploy) or `"published": true` (publish). Add `version`, `build`, `id`, `deployment` or `sha256` when the provider gives them; later checks must match. Ship repeats it for up to 10 minutes while a release spreads. No verifier? Write a small one, as in `~/src/capdash/scripts/release-status.mjs`.
-- **`ci check` and `just check`** are skipped when `ci ship` already passed the same files and nothing is built from them.
+- **`ci check` and `just check`** are skipped when `ci ship` already passed the same files, also after a squash merge, and nothing is built from them. They still run if a script in `scripts/` calls `ci status`.
 - **Store steps:** a `[[publish]]` row with `production`, `submit` or `review` in its name or command waits for "submit it" (`--submit`). Everything else runs on "ship it". Put the test-track step before it.
 - **Undo:** ship notes the Worker or Pages version that is live before a release. If a `[[smoke]]` page breaks after the deploy, it puts that version back. Give every site one smoke row for the page and one for its main action.
 - **Private profile:** `<git dir>/ship/profile.toml` is used when the repo has no `ship.toml`.

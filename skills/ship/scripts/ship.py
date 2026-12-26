@@ -3,7 +3,7 @@
 
   ship.py               plan: read-only, one screen
   ship.py --everything  the same question for every project in ~/src, one line each
-  ship.py --land        ci ship, then release only the tree it checked
+  ship.py --land        ci ship, release only the tree it checked, then clean up
   ship.py --landed      release what is on the remote main branch; apps go to testers only
   ship.py --resume      confirm and finish a release that stopped
   ship.py --submit      send the tested build to the stores
@@ -310,7 +310,8 @@ def plan(repo: Path) -> list[str]:
     elif old.get('phase') in ('validating', 'releasing') and old.get('landed') == s['tip']:
         step = 'submission in progress; resume only for a submit request' if old.get('submitting') else 'ship.py --resume'
     elif s['ready'] or any(t['files'] for t in s['edited']):
-        step = 'land it with ' + ('ship.py --land' if steps else 'ci ship') + ', then ship.py --clean'
+        step = ('commit this chat\'s edits, then ' if any(t['files'] for t in s['edited']) else '') \
+            + ('ship.py --land (unsaved edits stay behind)' if steps else 'ci ship, then ship.py --clean')
     elif steps and unreleased != 0:
         step = 'ship.py --landed ' + s['tip']
     else:
@@ -364,6 +365,16 @@ def everything(root: Path) -> list[str]:
     return [*lines, f"NOTHING TO SHIP: {len(quiet)} other project(s)"]
 
 
+def tidy(repo: Path, say):
+    # No other local branch, no possible cleanup. Avoid a fetch and a system-wide lsof.
+    if git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads') == 'refs/heads/main':
+        say('  nothing to remove')
+        return
+    s = look(repo, cleaning=True)
+    if not clean_up(s['trees'][0]['path'], s['main'], s['landed'], s['trees'], say):
+        say('  nothing to remove')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
@@ -402,7 +413,13 @@ def main() -> int:
                 print(f'CI preparation failed: {exc}', file=sys.stderr)
                 return 1
         if releasing:
-            return release(repo, args.landed or '', args.resume, args.supersede, say, args.submit, land=args.land)
+            code = release(repo, args.landed or '', args.resume, args.supersede, say, args.submit, land=args.land)
+            if args.land:
+                try:
+                    tidy(repo, say)
+                except (Blocked, OSError, subprocess.SubprocessError) as exc:
+                    say(f'  released, but not cleaned up: {exc}')
+            return code
         if args.undo:
             with locked(repo):
                 journal = Journal(repo)
@@ -410,13 +427,7 @@ def main() -> int:
                 undo_site(journal, say)
             return 0
         if args.clean:
-            # No other local branch, no possible cleanup. Avoid a fetch and a system-wide lsof.
-            if git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads') == 'refs/heads/main':
-                say('  nothing to remove')
-                return 0
-            s = look(repo, cleaning=True)
-            if not clean_up(s['trees'][0]['path'], s['main'], s['landed'], s['trees'], say):
-                say('  nothing to remove')
+            tidy(repo, say)
             return 0
         say('\n'.join(plan(repo)))
         return 0

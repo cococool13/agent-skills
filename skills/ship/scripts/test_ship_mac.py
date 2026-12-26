@@ -3,10 +3,13 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import subprocess
 from unittest.mock import patch
 
 import ship_mac as mac
-from ship_state import state_dir
+import ship_release
+from ship_release import release
+from ship_state import Blocked, state_dir
 from test_ship import GitFixture
 
 
@@ -44,6 +47,52 @@ class MacRelease(GitFixture):
             with self.assertRaises(SystemExit):
                 execute('verify')
         self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def lumen(self, package, deploy):
+        """Release a fake Lumen whose two scripts are these shell lines."""
+        for name, body in (('package', 'mkdir -p dist; printf signed >dist/Lumen.dmg; ' + package), ('deploy-site', deploy)):
+            path = self.repo / 'scripts' / (name + '.sh')
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(f'#!/bin/sh\n{body}\n')
+            path.chmod(0o755)
+        (self.repo / 'ship.toml').write_text('mac="Lumen"\n[[checks]]\nargv=["true"]\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'release')
+        self.git('push', '-q', 'origin', 'HEAD')
+        original = mac.run
+        def run(*args, **kw):
+            if args[0] not in ('spctl', 'xcrun'):
+                original(*args, **kw)
+        def execute(argv, cwd, timeout, log):
+            if not any(a.endswith('/ship_mac.py') for a in argv):
+                return 'passed'
+            try:
+                with contextlib.chdir(cwd):
+                    mac.main(*argv[2:])
+                return 'passed'
+            except (subprocess.CalledProcessError, SystemExit) as exc:
+                return f'failed ({exc})'
+        for target, name, fake in ((mac, 'run', run), (ship_release, 'execute', execute),
+                                   (ship_release, 'pages', lambda *a: []),
+                                   (ship_release, 'read_json', lambda *a: {'sha': self.git('rev-parse', 'HEAD'), 'published': True}
+                                    if (self.root / 'live').exists() else {})):
+            self.enterContext(patch.object(target, name, side_effect=fake))
+
+    def test_failure_while_packaging_can_simply_run_again(self):
+        self.lumen(f'test -e {self.root}/key', f'echo x >>{self.root}/live')
+        with self.assertRaisesRegex(Blocked, 'before anything went public'):
+            release(self.repo, say=lambda _: None)
+        (self.root / 'key').touch()
+        self.assertEqual(release(self.repo, resume=True, say=lambda _: None), 0)
+        self.assertEqual((self.root / 'live').read_text(), 'x\n')
+
+    def test_failure_while_publishing_is_never_repeated(self):
+        self.lumen('true', f'echo x >>{self.root}/tried; false')
+        for resume in (False, True):
+            with self.assertRaises(Blocked) as caught:
+                release(self.repo, resume=resume, say=lambda _: None)
+            self.assertNotIn('before anything went public', str(caught.exception))
+        self.assertEqual((self.root / 'tried').read_text(), 'x\n')
 
     def test_signed_feed_must_match_current_local_release(self):
         with contextlib.chdir(self.repo):

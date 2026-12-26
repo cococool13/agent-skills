@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ship_state import state_dir
+from ship_state import public_mark, state_dir
 
 # Product: production origin, direct download, signed feed, existing publisher.
 CHANNELS = {
@@ -104,7 +104,7 @@ def run(*args, cwd='.', **env):
     subprocess.run(args, cwd=cwd, env={**os.environ, **env}, check=True)
 
 
-def publish(product, sha):
+def publish(product, sha, going_public):
     host, _, feed, publisher = CHANNELS[product]
     for subdir in ('worker', 'site', 'site/web'):
         if Path(subdir, 'package-lock.json').is_file():
@@ -160,6 +160,9 @@ def publish(product, sha):
         if not entry['url'].startswith('https://' + host + '/'):
             raise SystemExit('Unexpected Sparkle origin')
     Path('dist/.ship-dmg.json').write_text(json.dumps({'sha': sha, 'product': product, 'sha256': digest(dmg)}))
+    if publisher == 'pivot':
+        run('scripts/publish-update.sh', '--dry-run')
+    going_public()
     if publisher == 'spiral':
         from ship_channels import spiral_publish
         spiral_publish(sha)
@@ -176,7 +179,6 @@ def publish(product, sha):
         shutil.copyfile('dist/appcast.xml', 'site/public/appcast.xml')
         run('zsh', 'deploy.sh', '--production', cwd='site')
     elif publisher == 'pivot':
-        run('scripts/publish-update.sh', '--dry-run')
         run('scripts/release.sh')
         run('scripts/publish-update.sh')
         run('site/deploy.sh')
@@ -189,15 +191,19 @@ def main(action, product, sha, run_id):
         raise SystemExit('Unknown release')
     root = Path.cwd()
     checkout = state_dir(root) / ('validate-mac-' + run_id)
+    mark = public_mark(state_dir(root), run_id)
     if action == 'publish':
-        if checkout.exists():
+        if mark.exists():
             raise SystemExit('Release already started')
+        if checkout.exists():  # an earlier try stopped before anything went public
+            run('git', 'worktree', 'remove', '--force', checkout)
         run('git', 'worktree', 'add', '--detach', checkout, sha)
     os.chdir(checkout)
     if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != sha:
         raise SystemExit('Expected landed commit')
     if action == 'publish':
-        publish(product, sha)
+        mark.parent.mkdir(mode=0o700, exist_ok=True)
+        publish(product, sha, mark.touch)
     else:
         print(json.dumps(verify(product, sha)))
 

@@ -53,6 +53,10 @@ def state_dir(repo: Path) -> Path:
     return common.resolve() / 'ship'
 
 
+def public_mark(state: Path, run_id: str) -> Path:
+    return state / 'logs' / (run_id + '-public')
+
+
 @contextmanager
 def locked(repo: Path):
     directory = state_dir(repo)

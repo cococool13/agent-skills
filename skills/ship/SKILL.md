@@ -5,29 +5,31 @@ description: "Ship it, submit it, ship everything, deploy, undo, review PRs, tes
 
 # Ship
 
-**Ship** lands finished work, releases sites, servers and Mac downloads, and sends apps to TestFlight and Play internal. **Submit** promotes tested builds to stores. **Deploy X** runs only X’s command. For [review](references/review.md), [site testing](references/site-test.md), [prices](references/stack-check.md) or [gitleaks](references/gitleaks.md), follow just that guide.
+**Ship** lands finished work and releases it: sites, servers and Mac downloads live, apps to TestFlight and Play internal. **Submit** sends those tested builds to the stores. **Deploy X** runs only X's command. For [review](references/review.md), [site testing](references/site-test.md), [prices](references/stack-check.md) or [gitleaks](references/gitleaks.md), follow just that guide.
 
-## 1. Choose once
+## 1. Plan
 
-Run [ship.py](scripts/ship.py) from the project alongside reading its instructions and release notes.
+Run `python3 ~/.agents/skills/ship/scripts/ship.py` in the project. It changes nothing, checks what a survey by hand would, and ends with `NEXT:`.
 
-```sh
-python3 ~/.agents/skills/ship/scripts/ship.py
-```
+- Take this chat's work and READY branches. Leave drafts, conflicts, unfinished work, secrets and edits this chat did not make.
+- Do everything under BEFORE RELEASE together. Fix prices in code.
+- Update the version, build, docs, changelog, store notes and screenshots where the project keeps them.
+- `ci ship` needs `Rollback:`, `Observability:` and `Risk:` in the commit. No AI credit.
 
-Use this checkout’s script when testing changes. Include this chat’s work and READY branches. Exclude secrets, unrelated edits, drafts, conflicts and unresolved failures. Cover every target, including [Android](references/native.md). Run independent BEFORE RELEASE checks together. Fix prices in code. Update versions, builds, docs, changelog, store notes and screenshots as needed. Commit with `Rollback:`, `Observability:` and `Risk:`, without AI credit.
+## 2. Release
 
-## 2. Run NEXT through verification
-
-| State | Action |
+| State | Run as a background task. Its end wakes you, so never poll |
 | --- | --- |
-| Committed [profile](references/profile.md) | `ship.py --land` |
-| Already merged | `ship.py --landed <full-sha>` |
-| No profile | `ci ship`, confirm merge, cover [Cloudflare](references/cloudflare.md) and [native](references/native.md) targets |
+| `ship.toml` | `ship.py --land`: check, merge, release, prove, clean up |
+| Already merged | `ship.py --landed` |
+| No `ship.toml` | `ci ship`, confirm the merge, then [Cloudflare](references/cloudflare.md) and [native](references/native.md) |
 | Submit | `ship.py --submit`, then missing stores once |
+| Everything | `ship.py --everything` and share the list. Skip projects where only docs, tests or feeds changed. Land one at a time, then start every `--landed` together |
 
-Run in a managed background session. After ACCEPTED, Cohen can move on. Keep monitoring through completion. CI prepares eligible builds automatically. Never force push, bypass hooks, expose secrets, delete unmerged work or repeat an uncertain write. Ask only for spending, live price changes, data loss or access only Cohen can provide. Check the provider, then `--resume` within authorization. Only if the sole uncertain operation never ran, use `--landed <sha> --supersede`.
+After ACCEPTED, Cohen can move on; you finish the job. If it stops, fix the cause in the log it names. `--resume` continues. For an unconfirmed step, check the provider first; use `--landed <sha> --supersede` only if it never went out. A new fix needs `--land`. Broken sites are put back; otherwise use `--undo`. Store uploads cannot be undone.
 
-Finish outside targets. Exercise the main action in Aside or the app. Undo broken sites with `--undo` unless restored. Store uploads are irreversible. Fix failures and continue. Land packaging edits once without republishing. For agent-skills run `skills install && skills check`, for Mecca `mecca sync-clients --status`. Run `--clean` when listed. Report live links, builds, submissions, omissions and blockers separately.
+Never force push, bypass hooks, expose secrets, delete unmerged work or repeat an uncertain write. Ask only for spending, live price changes, data loss or access only Cohen has.
 
-**Ship everything** starts with `--everything`. Share the list. Skip docs, tests and feed-only updates. Land serially, confirm each checked tree and overlap releases with `--landed`. Report once.
+## 3. Finish
+
+Try the main change in Aside or the app. Do the targets `ship.toml` leaves out, and land files that packaging changed without releasing again. For agent-skills run `skills install && skills check`, for Mecca `mecca sync-clients --status`. Report live links, builds, submissions, omissions and blockers once.
