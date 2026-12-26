@@ -62,7 +62,8 @@ def checkouts(repo: Path) -> list[dict]:
     for block in git(repo, 'worktree', 'list', '--porcelain').split('\n\n'):
         row = dict(line.partition(' ')[::2] for line in block.splitlines())
         path = Path(row.get('worktree', ''))
-        if 'bare' in row or CI_COPY in path.parents or (path.name.startswith('validate-') and path.parent.resolve() == mine):
+        if 'bare' in row or CI_COPY in path.parents or mine / 'prepared' in path.parents \
+                or (path.name.startswith('validate-') and path.parent.resolve() == mine):
             continue
         found.append({'path': path, 'head': row['HEAD'], 'branch': row.get('branch', '').removeprefix('refs/heads/'),
                       'missing': not path.is_dir(), 'files': [], 'secret': []})
@@ -366,6 +367,7 @@ def everything(root: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--prepare', metavar='SHA', help='CI only: check and save a Worker build without releasing')
     mode.add_argument('--landed', metavar='SHA', nargs='?', const='', help='release this landed commit (default: remote main)')
     for name in ('land', 'resume', 'submit', 'undo', 'clean', 'everything'):
         mode.add_argument('--' + name, action='store_true')
@@ -378,7 +380,7 @@ def main() -> int:
     releasing = args.land or args.resume or args.submit or args.landed is not None
     if args.supersede and args.landed is None:
         parser.error('--supersede goes with --landed')
-    if args.plan_only and (releasing or args.undo or args.clean):
+    if args.plan_only and (args.prepare or releasing or args.undo or args.clean):
         parser.error('--plan-only does not release; run ship.py alone for the plan')
     if args.landed and not re.fullmatch(r'[0-9a-f]{40}', args.landed):
         parser.error('--landed takes a full 40-character SHA, or nothing for the remote main branch')
@@ -391,6 +393,14 @@ def main() -> int:
         if not top:
             raise Blocked('not in a Git repository')
         repo = Path(top.strip())
+        if args.prepare is not None:
+            from ship_build import prepare
+            try:
+                print(json.dumps(prepare(repo, args.prepare)))
+                return 0
+            except (Blocked, OSError, ValueError, subprocess.SubprocessError) as exc:
+                print(f'CI preparation failed: {exc}', file=sys.stderr)
+                return 1
         if releasing:
             return release(repo, args.landed or '', args.resume, args.supersede, say, args.submit, land=args.land)
         if args.undo:

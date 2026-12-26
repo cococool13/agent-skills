@@ -50,3 +50,21 @@ timeout = 3600
 Preparation stays serial. Adjacent root checks matching plain `[[stages]]` entries in the landed `ci.toml` (only `name` and `cmd`) run together, up to four at once. Other commands, including builds outside that set, form barriers. A failed group blocks all writes. The release repeats checks that prepare artifacts, even after CI passed.
 
 `--submit` requires a completed release and rechecks test receipts before writing. Each store command must promote the tested identity. Never configure an upload that rebuilds the tested app as a promotion.
+
+## Build a Worker once
+
+Capdash and Daybook use `ci_build` in place of `prepare` and `checks`. List every required stage name, including setup and build. Keep the actual commands in `ci.toml`. Only opt in when the output depends on the committed tree and locked packages, with the commit ID supplied at deploy. External data needs a deterministic generator like Daybook’s.
+
+```toml
+artifacts = [".cloudflare/output"]
+ci_build = ["setup", "typecheck", "unit", "build"]
+# Only for a project that runs this generator in CI
+generated = { argv = ["node", "scripts/git-ships.mjs"], path = "worker/generated/git-ships.json" }
+
+[deploy]
+mode = "command"
+argv = ["cf", "deploy", "--prebuilt", "--message", "{sha}"]
+verify = ["node", "scripts/release-status.mjs", "{sha}"]
+```
+
+Install the matching local CI and skill first. Keep the global cf CLI aligned with the lockfile. Full CI runs on a cache miss use a fresh checkout. Fast hooks never prepare a release. Ship checks the landed tree, tools, generator output and artifact bytes. A miss or a build over an hour old triggers one clean rebuild. Only the latest successful bundle lives in Git’s private ship directory. The release always uses a fresh checkout and reads the live provider again. Native binaries and store submissions stay on their existing paths.

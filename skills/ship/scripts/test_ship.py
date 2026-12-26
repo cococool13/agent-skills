@@ -431,6 +431,130 @@ class ReleaseTests(GitFixture):
             release(other)
 
 
+class BuildTests(GitFixture):
+    """Exercise real Git, handoff and journals with a local compiler fixture and stubbed provider and scan."""
+    def setUp(self):
+        super().setUp()
+        import ship_build
+        self.builder = ship_build
+        self.compiler = self.root / 'ci'
+        self.compiler.write_text(f'#!{sys.executable}\n' + """
+from pathlib import Path
+import json, subprocess, sys
+assert sys.argv[1:] == ['check', '--force', '--no-cache', '--in-place', '--json']
+def rev(ref):
+    return subprocess.check_output(['git', 'rev-parse', ref], text=True).strip()
+out = Path('.cloudflare/output/v1')
+out.mkdir(parents=True)
+(out / 'config.json').write_text('{}')
+Path('external').write_text('today')
+print(json.dumps(dict(passed=True, commit_sha=rev('HEAD'), tree_sha=rev('HEAD^{tree}'),
+                      stages=[dict(name='build', status='pass', exit_code=0)])))
+""")
+        self.compiler.chmod(0o700)
+        self.enterContext(patch.dict(ship_build.os.environ, PATH=str(self.root) + ':' + ship_build.os.environ['PATH']))
+        self.tools = self.enterContext(patch.object(ship_build, 'inputs', return_value='tools'))
+        self.enterContext(patch.object(ship_build, 'check_cli'))
+        self.scan = self.enterContext(patch.object(ship_build, 'scan_artifacts'))
+        self.deploy = self.enterContext(patch.object(ship_release, 'execute', return_value='passed'))
+        self.sha = self.commit('ship.toml', f'''artifacts = [".cloudflare/output"]
+ci_build = ["build"]
+generated = {{argv = ["{sys.executable}", "-c", "open('external','w').write('today')"], path = "external"}}
+[deploy]
+mode = "command"
+argv = ["cf", "deploy", "--prebuilt", "--message", "{{sha}}"]
+verify = ["true"]
+''')
+        self.report = self.builder.prepare(self.repo, self.sha)
+        self.enterContext(patch.object(ship_release, 'read_json', side_effect=lambda *a: {'sha': self.sha, 'deployed': True}))
+        self.ready = state_dir(self.repo) / 'prepared' / 'ready'
+        self.receipt = self.ready / 'receipt.json'
+        self.record = json.loads(self.receipt.read_text())
+        self.rebuild = self.enterContext(patch.object(ship_build, 'prepare', wraps=ship_build.prepare))
+
+    def go(self):
+        return release(self.repo, self.sha, say=lambda line: None)
+
+    def test_squash_reuses_only_output_and_never_overwrites_release_state(self):
+        self.assertFalse(Journal(self.repo).read())
+        self.deploy.assert_not_called()
+        source = self.sha
+        self.git('commit', '--allow-empty', '-qm', 'same tree')
+        self.git('push', '-q', 'origin', 'HEAD')
+        self.sha = self.git('rev-parse', 'HEAD')
+        self.assertEqual(self.go(), 0)
+        self.rebuild.assert_not_called()
+        self.scan.assert_called_once()
+        self.deploy.assert_called_once()
+        self.assertEqual(self.deploy.call_args.args[0][-1], self.sha)
+        data = Journal(self.repo).read()
+        self.assertEqual(data['built_from'], source)
+        self.assertEqual(data['validated_sha'], self.sha)
+
+    def test_foreign_source_rebuilds(self):
+        self.receipt.write_text(json.dumps(dict(self.record, source=self.git('rev-parse', 'HEAD~1'))))
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_symlink_in_output_rebuilds(self):
+        (self.ready / 'output/bad').symlink_to(self.root / 'ci')
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_missing_receipt_rebuilds(self):
+        self.receipt.unlink()
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_changed_tree_rebuilds(self):
+        self.sha = self.commit()
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_changed_toolchain_rebuilds(self):
+        self.tools.return_value = 'different'
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_changed_external_data_rebuilds(self):
+        self.receipt.write_text(json.dumps(dict(self.record, generated='yesterday')))
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_tampered_artifact_rebuilds(self):
+        (self.ready / 'output/v1/config.json').write_text('bad')
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_missing_gate_and_failure_cannot_deploy(self):
+        self.receipt.write_text(json.dumps(dict(self.record, checks=[])))
+        self.compiler.write_text('#!/bin/sh\nexit 1\n')
+        with self.assertRaises(Blocked):
+            self.go()
+        self.deploy.assert_not_called()
+
+    def test_expired_receipt_rebuilds(self):
+        self.receipt.write_text(json.dumps(dict(self.record, built_at=0)))
+        self.go()
+        self.rebuild.assert_called_once()
+
+    def test_partial_ci_proof_is_rejected(self):
+        for status in ('cached', 'skipped', 'fail'):
+            self.report['stages'][0]['status'] = status
+            with self.assertRaises(Blocked):
+                self.builder.gates(self.report, load_profile(self.repo), self.sha, self.record['ci_tree'])
+
+    def test_artifact_changed_during_provider_read_stops_before_intent(self):
+        def corrupt(site):
+            root = Path(Journal(self.repo).read()['validation_checkout'])
+            (root / '.cloudflare/output/v1/config.json').write_text('changed')
+            return 'previous'
+        with patch.object(ship_release, 'live', side_effect=corrupt), self.assertRaises(Blocked):
+            self.go()
+        self.deploy.assert_not_called()
+        self.assertFalse(Journal(self.repo).read()['operations'])
+
+
 class ProfileTests(GitFixture):
     def load(self, text):
         (self.repo / 'ship.toml').write_text(text)

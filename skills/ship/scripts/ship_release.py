@@ -18,8 +18,6 @@ import signal
 import subprocess
 import time
 import tomllib
-import urllib.error
-import urllib.request
 import uuid
 
 from ship_undo import live, site_of, undo
@@ -112,6 +110,8 @@ def artifact_digests(checkout: Path, names: list[str]) -> dict:
 
 
 def http_check(row: dict, sha: str) -> dict:
+    import urllib.error
+    import urllib.request
     url, status = row['url'], row.get('status', 200)
     if not url.startswith(('https://', 'http://localhost:', 'http://127.0.0.1:')):
         raise Blocked('live checks need HTTPS')
@@ -184,6 +184,9 @@ def run_step(checkout: Path, row: dict, journal: Journal, name: str, say):
     label, started = row.get('name', name), time.monotonic()
     usual = journal.data.get('usual', {}).get(label)
     say(f'  {label}: started' + (f', usually {minutes(usual)}' if usual else ''))
+    if name == 'deploy' and journal.data.get('ci_tree'):
+        from ship_build import verify
+        verify(checkout, journal.data)
     journal.intent(name)
     log = log_path(journal, name)
     result = execute(substitute(row['argv'], journal), contained(checkout, row.get('cwd', '.')), row.get('timeout', 1800), log)
@@ -396,6 +399,12 @@ def validate(repo: Path, profile: dict, journal: Journal, say) -> Path:
                     say(f"  {item['command']}: passed ({item['note']})")
     if not clean(checkout, sha):
         raise Blocked('the checks changed committed files; fix the generator and land again')
+    scan_artifacts(checkout, profile, journal)
+    journal.save(artifacts=artifact_digests(checkout, profile['artifacts']), validated_sha=sha)
+    return checkout
+
+
+def scan_artifacts(checkout, profile, journal):
     for name in profile['artifacts']:
         if not shutil.which('gitleaks'):
             raise Blocked('gitleaks is required to scan release artifacts')
@@ -405,8 +414,6 @@ def validate(repo: Path, profile: dict, journal: Journal, say) -> Path:
                        log_path(journal, 'scan'))
         if scan != 'passed':
             raise Blocked(f'the secret scan of {name} {scan}. Log: {log_path(journal, "scan")}')
-    journal.save(artifacts=artifact_digests(checkout, profile['artifacts']), validated_sha=sha)
-    return checkout
 
 
 def destination(repo: Path, profile: dict) -> tuple[str, str]:
@@ -539,6 +546,7 @@ def land_checked(repo: Path, say) -> str:
 def release(repo: Path, sha='', resume=False, supersede=False, say=print, submit=False, *, land=False) -> int:
     """Release the landed commit. 0 when done, 2 when targets outside the profile remain."""
     with locked(repo):
+        say(f'ACCEPTED {repo.name} (pid {os.getpid()})')
         checked = land_checked(repo, say) if land else ''
         with slot(say):
             return release_locked(repo, sha, resume, supersede, say, submit, checked)
@@ -574,7 +582,7 @@ def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, sub
         raise Blocked('store submission incomplete; inspect the provider and use --resume')
     if profile.get('remote', remote) != remote or profile.get('main', main) != main:
         raise Blocked('the landed profile names a different destination; check its remote and branch')
-    if not profile['checks']:
+    if not profile['checks'] and not profile.get('ci_build'):
         raise Blocked('ship.toml needs the project checks')
     if profile['deploy']['mode'] == 'none' and not profile['publish']:
         raise Blocked('ship.toml has nothing to deploy or publish; landing it was the release')
@@ -600,7 +608,11 @@ def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, sub
                 journal.save(run_id='ship-' + uuid.uuid4().hex[:16], landed=sha, sha=sha, phase='validating', usual=usual,
                              previous=good, profile_digest=profile['digest'], main=main, remote=remote, operations={},
                              started_at=time.time())
-                checkout = validate(repo, profile, journal, say)
+                if profile.get('ci_build'):
+                    from ship_build import promote
+                    checkout = promote(repo, profile, journal, say)
+                else:
+                    checkout = validate(repo, profile, journal, say)
                 site = site_of(checkout, profile)
                 smoke = [r for r in profile.get('smoke', []) if '{sha}' not in r.get('contains', '')]
                 with ThreadPoolExecutor(1) as pool:

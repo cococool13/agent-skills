@@ -26,7 +26,7 @@ SOURCE_SUFFIXES = {'.swift', '.py', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'
                    '.rs', '.java', '.kt', '.c', '.h', '.cpp', '.hpp', '.rb', '.sh', '.sql'}
 PROTECTED_LOCATION = re.compile(r'(?:^|/)(?:\.env(?:$|\.)|\.dev\.vars|id_rsa|id_ed25519|\.ssh/|\.config/secrets/)', re.I)
 FIELDS = {'version', 'main', 'remote', 'external_targets', 'checks', 'prepare', 'deploy', 'publish', 'mac', 'smoke',
-          'artifacts', 'integration'}  # integration is ignored: `ci ship` lands everything
+          'artifacts', 'ci_build', 'generated', 'integration'}  # integration is ignored: `ci ship` lands everything
 
 
 class Blocked(RuntimeError):
@@ -167,6 +167,21 @@ def load_profile(repo: Path, sha: str = '') -> dict:
                 or not isinstance(row.get('contains', ''), str) or type(row.get('status', 200)) is not int
                 or not 100 <= row.get('status', 200) <= 599):
             raise Blocked('smoke rows take url, contains (text) and status (100-599)')
+    if 'ci_build' in profile:
+        required = rows(profile, 'ci_build')
+        if (not all(isinstance(k, str) and k for k in required) or 'build' not in required
+                or len(set(required)) != len(required) or profile['prepare'] or profile['checks'] or profile['publish']
+                or profile['artifacts'] != ['.cloudflare/output'] or deploy.get('cwd') != '.'
+                or deploy.get('argv') != ['cf', 'deploy', '--prebuilt', '--message', '{sha}']):
+            raise Blocked('ci_build requires named CI gates and a prebuilt-only Worker deployment')
+        if 'generated' in profile:
+            source = profile['generated']
+            if not isinstance(source, dict) or set(source) != {'argv', 'path'}:
+                raise Blocked('generated requires argv and path')
+            command({'argv': source['argv']})
+            contained(Path('/release'), source['path'])
+    elif 'generated' in profile:
+        raise Blocked('generated requires ci_build')
     profile.update(deploy=deploy, digest=hashlib.sha256(raw).hexdigest())
     return profile
 
