@@ -1,691 +1,431 @@
 #!/usr/bin/env python3
-"""Plan repository work or release a verified default-branch commit."""
+"""See what is unlanded and unreleased, then release a landed commit.
+
+  ship.py               plan: read-only, one screen
+  ship.py --everything  the same question for every project in ~/src, one line each
+  ship.py --land        ci ship, then release only the tree it checked
+  ship.py --landed      release what is on the remote main branch; apps go to testers only
+  ship.py --resume      confirm and finish a release that stopped
+  ship.py --submit      send the tested build to the stores
+  ship.py --undo        put the site back to the version before this release
+  ship.py --clean       remove branches and work folders that are already on main
+"""
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
-from pathlib import Path
 
-from ship_checks import discover, execute
+from ship_clean import clean_up
+from ship_release import ENV, destination, is_store, release, undo_site
+from ship_state import Blocked, Journal, git, is_secret, load_profile, locked, state_dir
 
-SECRET_RE = re.compile(
-    r"(password|secret|credential|bitwarden|1password|lastpass|keepass|"
-    r"recovery.?code|backup.?code|seed.?phrase|mnemonic|id_rsa|id_ed25519|"
-    r"service-account|keychain|(?:^|/)(?:auth|mcp_credentials)\.json$|\.netrc$|\.npmrc$|"
-    r"\.p8$|\.pfx$|\.pem$|\.key$|\.p12$|(?:^|/)\.env(?:$|\.)|(?:^|/)\.envrc$|(?:^|/)\.dev\.vars$)",
-    re.I,
-)
-# Committed templates. Real env files stay secret.
-EXAMPLE_ENV_RE = re.compile(r"(?:^|/)\.env(?:\.[^/]+)*\.(?:example|sample|template)$", re.I)
-SOURCE_SUFFIXES = {'.swift', '.py', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.go',
-                   '.rs', '.java', '.kt', '.c', '.h', '.cpp', '.hpp', '.rb', '.sh', '.sql'}
-PROTECTED_LOCATION = re.compile(r'(?:^|/)(?:\.env(?:$|\.)|\.dev\.vars|id_rsa|id_ed25519|\.ssh/|\.config/secrets/)', re.I)
-NOISE_RE = re.compile(
-    r"(?:^|/)\.DS_Store$|(?:^|/)Thumbs\.db$|\.pyc$|(?:^|/)__pycache__(?:/|$)|\.log$|"
-    r"\.tsbuildinfo$|\.orig$|\.rej$|(?:^|/)\.claude/worktrees/|(?:^|/)\.worktrees/|(?:^|/)worktrees/|"
-    r"(?:^|/)\.turbo/|(?:^|/)\.wrangler(?:/|$)|(?:^|/)dist(?:/|$)|"
-    r"(?:^|/)coverage/|(?:^|/)node_modules(?:/|$)|(?:^|/)\.next(?:/|$)",
-    re.I,
-)
-DEPLOY_RE = re.compile(r"wrangler|cloudflare|deploy|publish|release|testflight|notariz", re.I)
-MAX_UNTRACKED = 5 * 1024 * 1024
-OWNED_DIRS = (".claude/worktrees", ".worktrees", "worktrees")
-# A worktree touched this recently may belong to a live agent session.
-RECENT_SECONDS = 72 * 3600
-LIST_CAP = 20
-WARN_BYTES = 50 * 1024 * 1024
-BLOCK_BYTES = 100 * 1024 * 1024
-LFS_POINTER = b"version https://git-lfs.github.com/spec"
-UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
-# Fail fast instead of hanging on a credential prompt.
-NET_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+TARGET_FILES = ('*wrangler*.json*', '*wrangler.toml', '*cloudflare.config.ts', '*project.pbxproj', '*app/build.gradle*',
+                '*tauri.conf.json')
+RELEASE_SCRIPTS = ('*scripts/release.*', '*scripts/deploy*', '*scripts/upload-*')
+ACTIVE = 1800  # edited this recently: someone is still working on it
+UNFINISHED = re.compile(r'\b(wip|draft|checkpoint|unfinished|do not merge)\b', re.I)
+CI_COPY = Path.home() / '.local/state/ci/worktrees'
+CODE = re.compile(r'\.(swift|kt|tsx?|jsx?|mjs|html|astro|svelte|vue|storekit)$')
+NOT_PRODUCT = re.compile(r'(^|/)(tests?|__tests__|docs|node_modules|_archive|scripts|\.github|generated)/|\.(test|spec)\.|Tests?\.swift$', re.I)
+MONEY = re.compile(r'stripe|revenue.?cat|storekit|paywall|checkout|pricing|\bprice|subscription|entitlement', re.I)
+ENTRY = re.compile(r'sign.?up|checkout|pricing|\bprice', re.I)
+WEB = re.compile(r'\.(html|astro|svelte|vue|tsx|jsx)$')
 
 
-def run(repo: Path, *args: str, timeout: int = 120, env: dict | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], text=True, capture_output=True,
-                          timeout=timeout, env=env)
-
-
-def out(repo: Path, *args: str) -> str:
-    return run(repo, *args).stdout.rstrip()
-
-
-def ok(repo: Path, *args: str) -> bool:
-    return run(repo, *args).returncode == 0
-
-
-def cap(items: list) -> list:
-    return items if len(items) <= LIST_CAP else [*items[:LIST_CAP], f"... {len(items) - LIST_CAP} more"]
-
-
-def human_size(n: int) -> str:
-    if n >= 1024 * 1024:
-        return f"{n // (1024 * 1024)} MB"
-    return f"{n} bytes"
-
-
-def lfs_stored(repo: Path, files: list[str]) -> set[str]:
-    """Paths committed as LFS pointers. Working-tree size is not the stored blob."""
-    if not files:
-        return set()
-    result = run(repo, "check-attr", "-z", "filter", "--", *files)
-    parts = result.stdout.split("\0")
-    marked = {parts[i] for i in range(0, len(parts) - 2, 3) if parts[i + 1] == "filter" and parts[i + 2] == "lfs"}
-    if not marked:
-        return set()
-    if out(repo, "config", "--get", "filter.lfs.clean"):
-        return marked
-    pointers = set()
-    for path in marked:
-        try:
-            with (repo / path).open("rb") as handle:
-                if handle.read(len(LFS_POINTER)) == LFS_POINTER:
-                    pointers.add(path)
-        except OSError:
-            pass
-    return pointers
-
-
-def bucket(path: str, untracked: bool, repo: Path) -> str:
-    # Credential-related source code is still source; gitleaks scans its contents.
-    code = Path(path).suffix.lower() in SOURCE_SUFFIXES and not PROTECTED_LOCATION.search(path)
-    if not code and not EXAMPLE_ENV_RE.search(path) and SECRET_RE.search(path):
-        return "secret"
-    if NOISE_RE.search(path):
-        return "noise"
-    if untracked and (path.startswith("_archive/") or "/_archive/" in path):
-        return "archive"
-    if untracked:
-        try:
-            if (repo / path).is_file() and (repo / path).stat().st_size > MAX_UNTRACKED:
-                return "noise"
-        except OSError:
-            pass
-    return "commit"
-
-
-def status(repo: Path) -> list[dict]:
-    result = run(repo, "status", "--porcelain=v1", "-z", "-uall")
-    if result.returncode:
-        raise RuntimeError("git status failed")
-    entries, rows = iter(result.stdout.split("\0")), []
-    for entry in entries:
-        if entry:
-            row = {"xy": entry[:2], "paths": [entry[3:]]}
-            if "R" in row["xy"] or "C" in row["xy"]:
-                row["paths"].append(next(entries))
-            rows.append(row)
-    return rows
-
-
-def destination(repo: Path, branch: str, to: str = "") -> tuple[str, str, str]:
-    """Return (remote, target branch, merge ref) for the branch."""
-    remote = out(repo, "config", "--get", f"branch.{branch}.remote") if branch else ""
-    merge_ref = out(repo, "config", "--get", f"branch.{branch}.merge") if branch else ""
-    if not remote:
-        remotes = out(repo, "remote").splitlines()
-        remote = "origin" if "origin" in remotes else (remotes[0] if len(remotes) == 1 else "")
-    return remote, to or merge_ref.removeprefix("refs/heads/") or branch, merge_ref
-
-
-def deploy_hints(repo: Path) -> dict:
-    """Where this repo's deploy is defined. Names only; the project AGENTS.md decides."""
-    hints = {}
-    workflows = repo / ".github" / "workflows"
-    if workflows.is_dir():
-        hints["ci"] = [str(p.relative_to(repo)) for p in sorted(workflows.glob("*.y*ml"))
-                       if DEPLOY_RE.search(p.read_text(errors="ignore"))]
+def ask(argv: list[str], cwd: Path, timeout=60) -> str | None:
+    """Output of a read-only command, or None if it failed."""
     try:
-        scripts = json.loads((repo / "package.json").read_text()).get("scripts", {})
-    except (OSError, ValueError, AttributeError):
-        scripts = {}
-    if names := [n for n in scripts if re.match(r"(deploy|release|ship)\b", n)]:
-        pm = next((pm for lock, pm in (("pnpm-lock.yaml", "pnpm"), ("bun.lock", "bun"), ("bun.lockb", "bun"),
-                                       ("yarn.lock", "yarn")) if (repo / lock).exists()), "npm")
-        hints["scripts"] = [f"{pm} run {n}" for n in names]
-    hints['wrangler'] = []
-    # Git skips ignored build trees and finds nested monorepo targets.
-    files = run(repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard',
-                '--', '*wrangler*.json*', '*wrangler.toml', '*cloudflare.config.ts', '*wrangler.config.ts', '*.xcodeproj/project.pbxproj',
-                '*build.gradle*', '*AndroidManifest.xml', '*Fastfile', '*appcast.xml',
-                '*project.yml', '*tauri.conf.json', '*scripts/package.sh', '*scripts/upload-*.sh',
-                '*scripts/release.sh', '*scripts/release.mjs', '*scripts/deploy-site.sh')
-    if files.returncode:
-        raise RuntimeError('cannot enumerate release targets')
-    for name in sorted(set(files.stdout.split('\0'))):
-        path = Path(name)
-        if path.name in ('cloudflare.config.ts', 'wrangler.config.ts') or (
-                path.name.startswith('wrangler.') and path.suffix in ('.json', '.jsonc', '.toml')):
-            hints['wrangler'].append(name)
-        elif path.name in ('project.pbxproj', 'Fastfile', 'appcast.xml', 'AndroidManifest.xml',
-                           'build.gradle', 'build.gradle.kts', 'project.yml', 'tauri.conf.json',
-                           'package.sh', 'release.sh', 'release.mjs', 'deploy-site.sh') or path.name.startswith('upload-'):
-            hints.setdefault('native', []).append(name)
-    return {k: v for k, v in hints.items() if v}
-
-
-def local_changes(repo: Path) -> dict:
-    buckets = {"commit": [], "secret": [], "noise": [], "archive": []}
-    blockers = []
-    git_dir_raw = out(repo, "rev-parse", "--git-dir")
-    git_dir = Path(git_dir_raw) if Path(git_dir_raw).is_absolute() else (repo / git_dir_raw)
-    for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
-        if (git_dir / marker).exists():
-            blockers.append("unfinished merge, rebase, cherry-pick or revert")
-            break
-    rows = status(repo)
-    for row in rows:
-        kinds = [bucket(p, row["xy"] == "??", repo) for p in row["paths"]]
-        buckets[next((k for k in kinds if k != "commit"), "commit")].extend(row["paths"])
-        if row["xy"] in UNMERGED:
-            blockers.append("unmerged index entries")
-    staged = [p for p in run(repo, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if p]
-    return dict(state=rows, buckets=buckets, staged=staged, blockers=blockers)
-
-
-def inspect(repo: Path, to: str = "") -> dict:
-    branch = out(repo, "branch", "--show-current")
-    changes = local_changes(repo)
-    buckets, staged, blockers = changes['buckets'], changes['staged'], changes['blockers']
-    if not branch:
-        blockers.append("detached HEAD; check out the intended branch")
-    remote, target, merge_ref = destination(repo, branch, to)
-    remotes = [remote] if remote else out(repo, "remote").splitlines()
-    up_res = run(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-    upstream = up_res.stdout.rstrip() if up_res.returncode == 0 else ""
-    # The remote branch the push lands on; integrate against it, not the local upstream name.
-    base = f"{remote}/{target}" if remote and ok(repo, "show-ref", "--verify", "--quiet", f"refs/remotes/{remote}/{target}") else ""
-    ahead = behind = 0
-    if base:
-        counts = out(repo, "rev-list", "--left-right", "--count", f"HEAD...{base}").split()
-        if len(counts) == 2:
-            ahead, behind = map(int, counts)
-        else:
-            blockers.append(f"cannot compare with {base}")
-    elif remote:
-        ahead = int(out(repo, "rev-list", "--count", "HEAD", "--not", f"--remotes={remote}") or 0)
-    unpushed = []
-    if ahead:
-        span = [f"{base}..HEAD"] if base else ["HEAD", "--not", f"--remotes={remote}"]
-        unpushed = out(repo, "log", "--format=%h %s", "-n", str(LIST_CAP), *span).splitlines()
-    if not to and (remote == "." or (merge_ref and not merge_ref.startswith("refs/heads/"))):
-        blockers.append("upstream is not a remote branch; set the intended push destination")
-    elif remotes and not remote:
-        blockers.append("several remotes and no upstream; set the push destination")
-    elif base and not to and base != upstream:
-        blockers.append(f"{base} exists but is not tracked; pass --to {target} to ship onto it")
-    default = out(repo, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD").removeprefix(f"{remote}/") if remote else ""
-    return dict(path=str(repo), head=out(repo, 'rev-parse', 'HEAD'), branch=branch, remote=remote, target=target, base=base, upstream=upstream,
-                default_branch=default, ahead=ahead, behind=behind, unpushed=unpushed, staged=staged,
-                buckets=buckets, blockers=list(dict.fromkeys(blockers)))
-
-
-def gitleaks_config(repo: Path) -> list[str]:
-    for path in (repo / ".gitleaks.toml", Path.home() / ".config/gitleaks/config.toml"):
-        if path.is_file():
-            return ["--config", str(path)]
-    return []
-
-
-def scan(repo: Path, remote: str) -> dict:
-    """Scan what this ship sends: the staged diff and commits the remote lacks. Report only the verdict."""
-    exe = shutil.which("gitleaks")
-    if not exe:
-        return {"ok": False, "summary": "gitleaks not installed (brew install gitleaks)"}
-    checks = {"staged": ["--staged"]}
-    if remote:
-        checks["unpushed"] = [f"--log-opts=HEAD --not --remotes={remote}"]
-    for name, args in checks.items():
-        try:
-            result = subprocess.run([exe, "git", *args, *gitleaks_config(repo), "--redact", "--no-banner",
-                                     "--exit-code", "1", "."], cwd=repo, capture_output=True, text=True, timeout=180)
-        except (OSError, subprocess.TimeoutExpired):
-            return {"ok": False, "summary": f"gitleaks {name} scan did not finish"}
-        # Scanner output can contain secret values. Report only the verdict.
-        if result.returncode == 1:
-            return {"ok": False, "summary": f"gitleaks found leaks in {name} changes; use gitleaks-preflight"}
-        if result.returncode:
-            return {"ok": False, "summary": f"gitleaks {name} scan failed (exit {result.returncode})"}
-        # gitleaks exits 0 after logging an ERR line when git wrote to stderr (a broken fsmonitor daemon, say)
-        # and then scans nothing. An errored scan is not a clean one.
-        if re.search(r"\bERR\b", result.stderr or ""):
-            return {"ok": False, "summary": f"gitleaks {name} scan reported an error"}
-    return {"ok": True, "summary": "clean"}
-
-
-def stage(repo: Path, files: list[str], staged: list[str]) -> str:
-    """Stage exactly `files`. Return an error, or '' on success."""
-    if set(staged) - set(files):
-        return "index has staged paths outside the commit set; unstage them or name them"
-    tracked = set(run(repo, "ls-files", "--cached", "-z").stdout.split("\0"))
-    # A staged rename's old path is already gone from disk and index.
-    to_add = [f for f in files if f in tracked or os.path.lexists(repo / f)]
-    if to_add and run(repo, "--literal-pathspecs", "add", "--", *to_add).returncode:
-        return "staging failed; inspect the index"
-    return ""
-
-
-def integrate(repo: Path, base: str) -> tuple[int, str]:
-    """Rebase local commits onto `base`. Return (upstream commits taken, error)."""
-    behind = int(out(repo, "rev-list", "--count", f"HEAD..{base}") or 0)
-    if not behind:
-        return 0, ""
-    if out(repo, "rev-list", "--merges", f"{base}..HEAD"):
-        return 0, f"unpushed merge commits; integrate {base} by hand"
-    stashes = out(repo, "stash", "list")
-    if run(repo, "rebase", "--autostash", base, timeout=300).returncode:
-        run(repo, "rebase", "--abort")
-        return 0, f"rebase onto {base} conflicts; aborted, integrate by hand"
-    if out(repo, "stash", "list") != stashes:
-        return behind, "rebased, but other local edits did not reapply; they are in stash@{0}"
-    return behind, ""
-
-
-def plan(repo: Path, info: dict, paths: list[str], messages: list[str], apply: bool) -> tuple[list[dict], list[str], list[str]]:
-    blockers = list(info["blockers"])
-    changed = {p for kind in info["buckets"].values() for p in kind}
-    if unknown := [p for p in paths if p not in changed]:
-        blockers.append(f"not changed: {', '.join(unknown)}")
-    if secret := [p for p in paths if p in info["buckets"]["secret"]]:
-        blockers.append(f"secret-looking paths: {', '.join(secret)}")
-    if excluded := [p for p in paths if p in info["buckets"]["noise"] or p in info["buckets"]["archive"]]:
-        blockers.append(f"excluded paths: {', '.join(excluded)}")
-    # Apply without -m or paths never commits: it pushes what is already committed.
-    push_only = apply and not paths and not messages
-    files = [] if push_only else list(dict.fromkeys(paths or info["buckets"]["commit"]))
-    if files and set(info['staged']) - set(files):
-        blockers.append('index has staged paths outside the commit set; unstage them or name them')
-    if apply and files and not messages:
-        blockers.append("commit message required: -m")
-    warnings = []
-    if push_only and info["buckets"]["commit"]:
-        warnings.append(f"{len(info['buckets']['commit'])} changed file(s) not committed; pass -m to commit")
-    sized = []
-    for path in files:
-        file = repo / path
-        try:
-            if not file.is_file():
-                continue
-            size = file.stat().st_size
-        except OSError:
-            continue
-        if size > WARN_BYTES:
-            sized.append((path, size))
-    stored = lfs_stored(repo, [path for path, _ in sized])
-    for path, size in sized:
-        if path in stored:
-            continue
-        if size > BLOCK_BYTES:
-            blockers.append(f"{path} is {human_size(size)}; GitHub rejects files over {human_size(BLOCK_BYTES)}")
-        else:
-            warnings.append(f"{path} is {human_size(size)}; GitHub warns above {human_size(WARN_BYTES)}")
-    ops = [{"op": "commit", "files": files}] if files else []
-    if info["behind"] and (files or info["ahead"]):
-        ops.append({"op": "integrate", "base": info["base"], "behind": info["behind"]})
-    if info["remote"] and (files or info["ahead"] or not info["base"]):
-        set_upstream = not info["upstream"] and info["target"] == info["branch"]
-        ops.append({"op": "push", "remote": info["remote"], "target": info["target"], "set_upstream": set_upstream})
-        if not info["base"]:
-            warnings.append(f"{info['remote']}/{info['target']} does not exist; push publishes it")
-    return ops, blockers, warnings
-
-
-def verify_remote(repo: Path, remote: str, target: str) -> dict:
-    """Read remote state once; never retry a push with an uncertain outcome."""
-    result = dict(remote=remote, target=target, local_sha=out(repo, "rev-parse", "HEAD"),
-                  verified=False)
-    if not remote or remote == "." or not target:
-        return {**result, "status": "no_remote"}
-    try:
-        response = run(repo, "ls-remote", "--exit-code", remote, f"refs/heads/{target}",
-                       timeout=60, env=NET_ENV)
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, errors='replace', timeout=timeout,
+                                stdin=subprocess.DEVNULL, env=ENV)
     except (OSError, subprocess.TimeoutExpired):
-        return {**result, "status": "unknown"}
-    if response.returncode == 2:
-        return {**result, "status": "missing"}
-    if response.returncode:
-        return {**result, "status": "unknown"}
-    fields = response.stdout.split()
-    if len(fields) != 2 or fields[1] != f"refs/heads/{target}":
-        return {**result, "status": "unknown"}
-    result.update(remote_sha=fields[0], verified=fields[0] == result['local_sha'])
-    result['status'] = 'matches' if result['verified'] else 'differs'
-    return result
+        return None
+    return result.stdout if result.returncode == 0 else None
 
 
-def list_worktrees(repo: Path) -> list[dict]:
-    rows, current = [], None
-    result = run(repo, "worktree", "list", "--porcelain", "-z")
-    if result.returncode:
-        raise RuntimeError("cannot enumerate worktrees")
-    for line in result.stdout.split("\0"):
-        if line.startswith("worktree "):
-            if current:
-                rows.append(current)
-            current = {"path": line[9:]}
-        elif current is None or not line:
+def ago(seconds: float) -> str:
+    for size, unit in ((86400, 'd'), (3600, 'h'), (60, 'min')):
+        if seconds >= size:
+            return f'{int(seconds // size)} {unit} ago'
+    return 'just now'
+
+
+def checkouts(repo: Path) -> list[dict]:
+    """Every worktree except release copies and the nightly check's."""
+    found, mine = [], state_dir(repo)
+    for block in git(repo, 'worktree', 'list', '--porcelain').split('\n\n'):
+        row = dict(line.partition(' ')[::2] for line in block.splitlines())
+        path = Path(row.get('worktree', ''))
+        if 'bare' in row or CI_COPY in path.parents or mine / 'prepared' in path.parents \
+                or (path.name.startswith('validate-') and path.parent.resolve() == mine):
             continue
-        elif line.startswith("HEAD "):
-            current["head"] = line[5:]
-        elif line.startswith("branch "):
-            current["branch"] = line[7:]
-        elif line == "detached":
-            current["detached"] = True
-        elif line == "bare":
-            current["bare"] = True
-        elif line.startswith("prunable"):
-            current["prunable"] = True
-        elif line.startswith("locked"):
-            current["locked"] = True
-    if current:
-        rows.append(current)
+        found.append({'path': path, 'head': row['HEAD'], 'branch': row.get('branch', '').removeprefix('refs/heads/'),
+                      'missing': not path.is_dir(), 'files': [], 'secret': []})
+    return found
+
+
+def edits(tree: dict) -> dict:
+    if tree['missing']:
+        return tree
+    status = ask(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '-uall'], tree['path'])
+    if status is None:
+        raise Blocked(f"cannot check edits in {tree['path']}")
+    listing = status.split('\0')
+    names, skip = [], False
+    for entry in listing:
+        if skip or not entry:  # the second half of a rename
+            skip = False
+            continue
+        skip = entry[0] in 'RC'
+        names.append(entry[3:])
+    tree['secret'] = [n for n in names if is_secret(n)]
+    tree['files'] = [n for n in names if not is_secret(n)]
+    times = [os.lstat(tree['path'] / n).st_mtime for n in names if os.path.lexists(tree['path'] / n)]
+    tree['touched'] = max(times, default=0)
+    return tree
+
+
+def merged_already(repo: Path, base: str, tip: str) -> str:
+    """'landed' when merging would change nothing, as after a squash merge; else 'clean' or 'conflict'."""
+    result = subprocess.run(['git', '-C', str(repo), 'merge-tree', '--write-tree', '--name-only', base, tip],
+                            capture_output=True, text=True)
+    if result.returncode == 0 and result.stdout.split('\n', 1)[0] == git(repo, 'rev-parse', base + '^{tree}'):
+        return 'landed'
+    return 'conflict' if result.returncode else 'clean'
+
+
+def pull_requests(repo: Path, state: str) -> list[dict]:
+    fields = 'number,headRefOid' if state == 'merged' else 'number,headRefName,headRefOid,isDraft,statusCheckRollup,reviewDecision'
+    try:
+        rows = json.loads(ask(['gh', 'pr', 'list', '--state', state, '--limit', '200', '--json', fields], repo) or 'null')
+    except ValueError:
+        rows = None
+    if rows is None and git(repo, 'remote', 'get-url', 'origin').startswith(('/', './', '../', 'file://')):
+        return []  # local Git remote, no PR service
+    if not isinstance(rows, list) or (state == 'open' and len(rows) >= 200):
+        raise Blocked(f'cannot confirm {state} PRs; check GitHub access and pagination')
     return rows
 
 
-def recent(path: Path) -> bool:
-    """True if the checkout or its Git index, HEAD, or reflog changed within RECENT_SECONDS."""
-    git_dir = out(path, "rev-parse", "--absolute-git-dir") if (path / ".git").exists() else ""
-    paths = [path, *(Path(git_dir) / name for name in ("index", "HEAD", "logs/HEAD") if git_dir)]
-    newest = max((p.stat().st_mtime for p in paths if p.exists()), default=0)
-    return time.time() - newest < RECENT_SECONDS
+def pr_note(pr: dict) -> str:
+    results = {str(c.get('conclusion') or c.get('state') or 'PENDING').upper() for c in pr.get('statusCheckRollup') or []}
+    checks = ('checks failing' if results & {'FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STALE', 'STARTUP_FAILURE'}
+              else 'checks running' if results - {'SUCCESS', 'SKIPPED', 'NEUTRAL'} else 'checks pass' if results else 'no checks')
+    return f"PR #{pr['number']}{' draft' if pr['isDraft'] else ''}, {checks}"
 
 
-def checkout_state(repo: Path, path: Path) -> str:
-    """'' when a checkout is clean and merged into HEAD, else the reason to keep it."""
-    status = run(path, "status", "--porcelain")
-    if status.returncode or status.stdout.strip():
-        return "dirty" if status.stdout.strip() else "unknown"
-    head = out(path, "rev-parse", "HEAD")
-    if head and not ok(repo, "merge-base", "--is-ancestor", head, "HEAD"):
-        return "unique-commits"
-    return "" if head else "unknown"
+def why_wait(row: dict, state: str, pr: dict | None, tree: dict | None, now: float, main: str) -> str:
+    """Why a branch is not ready to land, or '' when it is finished work."""
+    if tree and (tree['files'] or tree['secret']):
+        return f"{len(tree['files']) + len(tree['secret'])} unsaved edit(s) in {tree['path']}"
+    if state == 'conflict':
+        return f'conflicts with {main}'
+    if pr and pr.get('reviewDecision') in ('CHANGES_REQUESTED', 'REVIEW_REQUIRED'):
+        return f"PR #{pr['number']}: {pr['reviewDecision'].lower().replace('_', ' ')}"
+    if pr and (pr['isDraft'] or not pr_note(pr).endswith(('checks pass', 'no checks'))):
+        return pr_note(pr)
+    if UNFINISHED.search(row['subject']):
+        return f"last commit says \"{row['subject'][:50]}\""
+    return 'committed in the last 30 min' if tree and now - row['when'] < ACTIVE else ''
 
 
-def worktree_plan(repo: Path) -> list[dict]:
-    """Other worktrees that are safe to remove. The main, current, and recent checkouts stay."""
-    here = repo.resolve()
-    items, seen = [], set()
-    for row in list_worktrees(repo):
-        path = Path(row["path"])
+def sensitive(base: str, places: list[tuple[Path, str]]) -> dict:
+    """Changed product files that touch money or signup, across everything unreleased."""
+    hits: dict[str, set] = {'money': set(), 'entry': set(), 'web': set()}
+    for cwd, tip in places:
+        name = old_name = ''
+        diff = ask(['git', 'diff', '-U0', '--no-color', '--no-ext-diff', f'{base}...{tip}' if tip else 'HEAD'], cwd)
+        if diff is None:
+            raise Blocked(f'cannot inspect release changes in {cwd}')
+        for line in diff.splitlines():
+            if line.startswith('--- a/'):
+                old_name = line[6:]
+            elif line.startswith('+++ '):
+                name = old_name if line == '+++ /dev/null' else line[6:]
+                if not CODE.search(name) or NOT_PRODUCT.search(name):
+                    name = ''
+                elif WEB.search(name):
+                    hits['web'].add(name)
+            elif name and line[:1] in '+-' and len(line) < 5000:
+                if MONEY.search(line):
+                    hits['money'].add(name)
+                if ENTRY.search(line):
+                    hits['entry'].add(name)
+    return hits
+
+
+def exposed(repo: Path, configs: list[str]) -> list[str]:
+    """Private files in a Workers assets folder. Cloudflare publishes all of it unless .assetsignore says otherwise."""
+    bad = []
+    for name in configs:
+        text = (repo / name).read_text(errors='replace') if (repo / name).is_file() else ''
+        for folder in re.findall(r'"?assets"?\s*[\]:=]\s*\{?[^{}\[\]]*?"?directory"?\s*[:=]\s*"([^"]+)"', text):
+            path = (repo / name).parent / folder
+            if path.is_dir() and not (path / '.assetsignore').is_file():
+                bad += [os.path.relpath(p, repo) for p in path.rglob('*') if is_secret(p.name) or p.name in ('_archive', 'AGENTS.md')]
+    return bad
+
+
+def brief(names, limit=5) -> str:
+    names = sorted(set(names))
+    return ', '.join(names[:limit]) + (f' and {len(names) - limit} more' if len(names) > limit else '')
+
+
+def look(repo: Path, quick=False, *, cleaning=False) -> dict:
+    """Everything the plan, the project list and the clean-up need to know. Changes nothing."""
+    profile = load_profile(repo)
+    remote, main = destination(repo, profile)
+    with ThreadPoolExecutor(8) as pool:
+        fetch = pool.submit(ask, ['git', 'fetch', '--quiet', '--prune', remote], repo)
+        opened_prs = None if quick or cleaning else pool.submit(pull_requests, repo, 'open')
+        trees = list(pool.map(edits, checkouts(repo)))
+        if fetch.result() is None:
+            raise Blocked(f'cannot fetch {remote}; local branches may be stale')
+        base = git(repo, 'rev-parse', f'refs/remotes/{remote}/{main}')
+        refs: dict[str, dict] = {}
+        for line in git(repo, 'for-each-ref', '--no-merged', base, '--format=%(objectname)%09%(committerdate:unix)%09%(refname)%09%(subject)',
+                        'refs/heads', f'refs/remotes/{remote}').splitlines():
+            sha, when, ref, subject = line.split('\t', 3)
+            row = refs.setdefault(sha, {'names': [], 'local': [], 'when': int(when), 'subject': subject})
+            row['names'].append(ref.removeprefix('refs/heads/').removeprefix(f'refs/remotes/{remote}/'))
+            if ref.startswith('refs/heads/'):
+                row['local'].append(ref.removeprefix('refs/heads/'))
+        for tree in trees:
+            if not tree['branch'] and tree['head'] not in refs and ask(['git', 'merge-base', '--is-ancestor', tree['head'], base], repo) is None:
+                when, subject = git(repo, 'log', '-1', '--format=%ct%x09%s', tree['head']).split('\t', 1)
+                refs[tree['head']] = {'names': [f"detached at {tree['path']}"], 'local': [], 'when': int(when), 'subject': subject}
+        if quick and refs and not cleaning:
+            opened_prs = pool.submit(pull_requests, repo, 'open')
+        merged_prs = pool.submit(pull_requests, repo, 'merged') if refs and not cleaning else None
+        opened = opened_prs.result() if opened_prs else []
+        merged = merged_prs.result() if merged_prs else []
+        prs, done = {p['headRefOid']: p for p in opened}, {p['headRefOid'] for p in merged}
+        states = dict(zip(refs, pool.map(lambda s: 'landed' if s in done else merged_already(repo, base, s), refs)))
+    merged_refs = git(repo, 'for-each-ref', '--merged', base, '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads')
+    landed = {name: sha for sha in refs if states[sha] == 'landed' for name in refs[sha]['local']}
+    for line in merged_refs.splitlines():
+        sha, name = line.split(' ', 1)
+        landed[name] = sha
+    if cleaning:
+        return {'main': main, 'landed': landed, 'trees': trees}
+    bots = [p for p in prs.values() if re.match(r'(dependabot|renovate)/', p['headRefName'])]
+    skip, now, ready, waiting = {p['headRefOid'] for p in bots}, time.time(), [], []
+    for sha in sorted((s for s in refs if states[s] != 'landed' and s not in skip), key=lambda s: -refs[s]['when']):
+        row, pr = refs[sha], prs.pop(sha, None)
+        tree = next((t for t in trees if t['branch'] in row['local'] or t['head'] == sha), None)
+        row.update(sha=sha, count=git(repo, 'rev-list', '--count', f'{base}..{sha}'), pr=pr,
+                   why=why_wait(row, states[sha], pr, tree, now, main))
+        (waiting if row['why'] else ready).append(row)
+    old = Journal(repo).read()
+    released = (old.get('landed') or old.get('validated_sha')) if old.get('phase') == 'complete' else old.get('previous')
+    released = released or ''
+    known = bool(released) and ask(['git', 'merge-base', '--is-ancestor', released, base], repo) is not None
+    return {'repo': repo, 'profile': profile, 'remote': remote, 'main': main, 'base': base, 'tip': base, 'now': now,
+            'trees': trees, 'ready': ready, 'waiting': waiting, 'strangers': [p for s, p in prs.items() if s not in skip], 'bots': bots,
+            'landed': landed,
+            'old': old, 'released': released, 'known': known,
+            'unreleased': int(git(repo, 'rev-list', '--count', f'{released}..{base}')) if known else None,
+            'steps': ([profile['deploy']] if profile and profile['deploy']['mode'] != 'none' else []) + profile.get('publish', []),
+            'edited': [t for t in trees if t['files'] or t['secret']]}
+
+
+def step_names(rows: list[dict]) -> list[str]:
+    return [r.get('name', 'deploy' if 'mode' in r else r['argv'][0]) for r in rows]
+
+
+def plan(repo: Path) -> list[str]:
+    s = look(repo)
+    old, base, now, steps = s['old'], s['base'], s['now'], s['steps']
+    lines = [f"{repo.name}: {s['remote']}/{s['main']} {s['tip'][:8]}", 'READY TO LAND']
+    for row in s['ready']:
+        lines.append(f"  {' = '.join(dict.fromkeys(row['names']))} {row['sha'][:8]}: {row['count']} commit(s), {ago(now - row['when'])}"
+                     + (f", {pr_note(row['pr'])}" if row['pr'] else ''))
+    if len(lines) == 2:
+        lines.append('  nothing')
+    if s['edited']:
+        lines.append('UNSAVED EDITS (land only the ones this chat made)')
+        for tree in s['edited']:
+            note = f"; leave out {brief(tree['secret'])}" if tree['secret'] else ''
+            lines.append(f"  {len(tree['files'])} uncommitted file(s), {tree['branch'] or 'detached ' + tree['head'][:8]}, "
+                         f"{tree['path']}, edited {ago(now - tree['touched']) if tree['touched'] else 'unknown'}{note}")
+    if s['waiting'] or s['bots'] or s['strangers']:
+        lines.append('LEAVE BEHIND, and say so')
+        lines += [f"  {row['names'][0]}: {row['why']}, {ago(now - row['when'])}" for row in s['waiting'][:12]]
+        if len(s['waiting']) > 12:
+            lines.append(f"  and {len(s['waiting']) - 12} more")
+        lines += [f"  {pr['headRefName']} {pr['headRefOid'][:8]}: {pr_note(pr)} (unfetched or fork)" for pr in s['strangers']]
+        if s['bots']:
+            lines.append('  dependency bumps: ' + ', '.join(f"#{p['number']}" for p in s['bots']))
+
+    lines.append('TO RELEASE')
+    found = [n for n in git(repo, 'ls-files', '--', *TARGET_FILES, *(() if steps else RELEASE_SCRIPTS)).splitlines()
+             if not re.search(r'(^|/)(_archive|node_modules|tests?)/', n)]
+    released, known, unreleased = s['released'], s['known'], s['unreleased']
+    if steps:
+        later = [r for r in s['profile']['publish'] if is_store(r)]
+        now_rows = [r for r in steps if r not in later]
+        lines.append('  ship.toml: ' + (' -> '.join(step_names(now_rows)) or 'nothing before the stores'))
+        if later:
+            lines.append('  only on "submit it": ' + ', '.join(step_names(later)))
+        lines.append(f"  {unreleased} commit(s) landed since the last release {released[:8]}" if known else '  no earlier release recorded')
+    else:
+        lines.append('  no ship.toml. If this project deploys or publishes, add one (references/profile.md)' if found else '  source only: landing is the release')
+    if any('upload-production' in r['argv'] for r in steps) and not any('upload-internal' in r['argv'] for r in steps):
+        lines.append('  Google Play internal missing from ship.toml; check the tested bundle (references/native.md)')
+    if s['profile'].get('external_targets'):
+        lines.append('  by hand, outside ship.toml: ' + ', '.join(s['profile']['external_targets']))
+    if found:
+        lines.append('  targets in the repo, check each is covered: ' + brief(found, 8))
+    stuck = [f"{k} {'unconfirmed' if v.get('status') == 'uncertain' else 'done, not verified'}"
+             for k, v in old.get('operations', {}).items() if not v.get('verified')]
+    if old.get('phase') == 'complete' and old.get('waiting'):
+        lines.append('  waiting for submission: ' + ', '.join(old['waiting']))
+    if old and old.get('phase') != 'complete':
+        what = 'UNDONE' if old.get('phase') == 'undone' else 'STOPPED'
+        lines.append(f"  {what} release of {old.get('landed', '?')[:8]}: {', '.join(stuck) or 'no step started'}. {old.get('blocker', '')}".rstrip())
+
+    places = [(t['path'], '') for t in s['trees'] if t['files']] + [(repo, r['sha']) for r in s['ready']]
+    if unreleased:
+        places.append((repo, base))
+    hits, needs = sensitive(released if known else base, places), []
+    if hits['entry'] and hits['web']:
+        needs.append('first-visitor test (references/site-test.md): ' + brief(map(os.path.basename, hits['entry']), 3))
+    if hits['money']:
+        needs.append('price check (references/stack-check.md): ' + brief(map(os.path.basename, hits['money']), 3))
+    if files := exposed(repo, [n for n in found if 'wrangler' in n]):
+        needs.append('an .assetsignore, or this goes public: ' + brief(files))
+    if needs:
+        lines += ['BEFORE RELEASE', *('  ' + n for n in needs)]
+
+    if s['landed'].keys() - {s['main'], s['trees'][0]['branch']}:
+        lines.append('AFTER RELEASE: ship.py --clean')
+    if old.get('phase') == 'undone' and old.get('landed') == s['tip']:
+        step = 'land a fix first; this release was undone'
+    elif old.get('phase') in ('validating', 'releasing') and old.get('landed') == s['tip']:
+        step = 'submission in progress; resume only for a submit request' if old.get('submitting') else 'ship.py --resume'
+    elif s['ready'] or any(t['files'] for t in s['edited']):
+        step = 'land it with ' + ('ship.py --land' if steps else 'ci ship') + ', then ship.py --clean'
+    elif steps and unreleased != 0:
+        step = 'ship.py --landed ' + s['tip']
+    else:
+        step = 'nothing to ship' + (f"; {released[:8]} is the last release" if known else '')
+    return [*lines, 'NEXT: ' + step]
+
+
+def everything(root: Path) -> list[str]:
+    """One line for each of Cohen's projects that has something to ship."""
+    owner = (ask(['gh', 'api', 'user', '--jq', '.login'], root) or '').strip().lower()
+    if not owner:
+        raise Blocked('cannot identify the GitHub account')
+    repos = [d.parent for d in sorted(root.glob('*/.git')) if d.is_dir()]
+
+    def line(repo: Path) -> tuple[int, str]:
+        origin = ask(['git', 'remote', 'get-url', 'origin'], repo) or ''
+        if not re.search(rf'[:/]{re.escape(owner)}/', origin.lower()):
+            return -1, ''
         try:
-            resolved = path.resolve()
-        except OSError:
-            resolved = path
-        seen.add(resolved)
-        item = {"path": str(path), "branch": row.get("branch", "")}
-        if row.get("bare") or resolved == here or (path / ".git").is_dir():
-            continue
-        if not path.exists():
-            items.append({**item, "action": "prune", "reason": "missing"})
-        elif row.get("locked"):
-            items.append({**item, "action": "keep", "reason": "locked"})
-        elif recent(path):
-            items.append({**item, "action": "keep", "reason": "recent"})
-        elif reason := checkout_state(repo, path):
-            items.append({**item, "action": "keep", "reason": reason})
-        else:
-            items.append({**item, "action": "remove", "reason": "old"})
-    for name in OWNED_DIRS:
-        parent = repo / name
-        if not parent.is_dir():
-            continue
-        for child in parent.iterdir():
-            if not child.is_dir():
-                continue
-            try:
-                resolved = child.resolve()
-            except OSError:
-                resolved = child
-            if resolved in seen:
-                continue
-            seen.add(resolved)
-            item = {"path": str(child), "branch": ""}
-            if recent(child):
-                items.append({**item, "action": "keep", "reason": "recent"})
-            elif (child / ".git").exists() and (reason := checkout_state(repo, child)):
-                items.append({**item, "action": "keep", "reason": reason})
-            else:
-                items.append({**item, "action": "trash", "reason": "leftover"})
-    return items
+            s = look(repo, quick=True)
+        except (Blocked, OSError, ValueError, subprocess.SubprocessError) as exc:
+            return 2, f'  {repo.name}: could not check ({exc})'
+        out, left = [], []
+        if s['ready']:
+            names = [r['names'][0] for r in s['ready']]
+            out.append(f'land {brief(names, 3)}')
+        left += [f"#{p['number']} (unfetched or fork)" for p in s['strangers']]
+        if s['steps'] and not s['old']:
+            left.append('no release record; check what is live')
+        if s['steps'] and s['unreleased'] and s['old'].get('phase') == 'complete':
+            subject = git(repo, 'log', '-1', '--format=%s', s['base'])
+            out.append(f"release {s['unreleased']} landed commit(s), last \"{subject[:50]}\"")
+        if s['old'].get('phase') == 'undone':
+            (left if s['tip'] == s['old'].get('landed') else out).append('release undone; check for a fix')
+        elif s['old'].get('phase') not in ('complete', None) and s['steps']:
+            out.append(f"finish the stopped release of {s['old'].get('landed', '?')[:8]}")
+        if count := sum(len(t['files']) for t in s['edited']):
+            left.append(f'{count} unsaved file(s)')
+        left += [f"{r['names'][0]} ({r['why']})" for r in s['waiting'][:2]]
+        if len(s['waiting']) > 2:
+            left.append(f"{len(s['waiting']) - 2} more branches")
+        if out:
+            return 0, f"  {repo.name}: {'; '.join(out)}" + (f". Leaves {', '.join(left)}" if left else '')
+        return (1, f"  {repo.name}: {', '.join(left)}") if left else (3, repo.name)
 
-
-def scanned(repo: Path, remote: str, payload: dict) -> str:
-    result = scan(repo, remote)
-    payload["scan"] = result["summary"]
-    return "" if result["ok"] else result["summary"]
-
-
-def clean_messages(messages: list[str]) -> list[str]:
-    """Remove AI co-author trailers while retaining human attribution."""
-    ai_names = {'claude', 'codex', 'openai codex', 'chatgpt', 'openai', 'anthropic',
-                'github copilot', 'copilot', 'grok', 'gemini', 'cursor', 'aider',
-                'devin', 'windsurf', 'replit agent'}
-    cleaned = []
-    for message in messages:
-        lines = []
-        for line in message.splitlines():
-            trailer = re.match(r'^\s*co-authored?-by\s*:\s*(.*?)\s*(?:<([^>]+)>)?\s*$', line, re.I)
-            if trailer:
-                name, email = trailer.groups()
-                name = re.sub(r'\s+', ' ', name.casefold()).removesuffix(' [bot]')
-                bot_email = re.fullmatch(r'(?:noreply|claude|codex|chatgpt|copilot|grok|gemini|cursor)@(?:anthropic\.com|openai\.com|cursor\.com|x\.ai)', email or '', re.I)
-                if name in ai_names or name.startswith(('claude code', 'claude opus', 'claude sonnet', 'claude haiku')) or bot_email:
-                    continue
-            lines.append(line)
-        text = re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
-        if text:
-            cleaned.append(text)
-    return cleaned
-
-
-def step(repo: Path, op: dict, info: dict, messages: list[str], payload: dict) -> str:
-    """Run one pending op. Return an error, or '' on success."""
-    if op["op"] == "commit":
-        messages = clean_messages(messages)
-        if not messages:
-            return 'commit summary required after removing AI attribution'
-        index = Path(out(repo, "rev-parse", "--git-path", "index"))
-        if not index.is_absolute():
-            index = repo / index
-        with tempfile.TemporaryDirectory(prefix="ship-index-") as directory:
-            backup = Path(directory) / "index"
-            if index.exists():
-                shutil.copy2(index, backup)
-            error = stage(repo, op["files"], info["staged"])
-            if not error:
-                error = scanned(repo, info["remote"], payload)
-            if error:
-                if backup.exists():
-                    shutil.copy2(backup, index)
-                else:
-                    index.unlink(missing_ok=True)
-                return error
-        if run(repo, "commit", *[a for m in messages for a in ("-m", m)]).returncode:
-            return "commit failed; run the project's format and lint checks, then inspect hooks"
-        committed = out(repo, 'log', '-1', '--format=%B')
-        if any(not clean_messages([line]) for line in committed.splitlines()
-               if re.match(r'^\s*co-authored?-by\s*:', line, re.I)):
-            return 'commit hook added AI co-author attribution; correct the hook and local commit before pushing'
-        return ""
-    if op["op"] == "integrate":
-        taken, error = integrate(repo, op["base"])
-        if taken and not error:
-            payload["revalidate"] = f"took {taken} upstream commit(s) from {op['base']}; re-run checks, then apply again"
-        return error
-    if op["op"] == "push":
-        # A commit hook can change the committed tree after the staging scan.
-        if error := scanned(repo, op["remote"], payload):
-            return error
-        push = ["push", *(["-u"] if op["set_upstream"] else []), op["remote"], f"HEAD:refs/heads/{op['target']}"]
-        try:
-            result = run(repo, *push, timeout=180, env=NET_ENV)
-        except (OSError, subprocess.TimeoutExpired):
-            payload['remote_check'] = verify_remote(repo, op['remote'], op['target'])
-            payload['verified'] = payload['remote_check']['verified']
-            payload['push_outcome'] = 'uncertain'
-            return "push interrupted; read remote_check before any retry (hooks and CI may still be incomplete)"
-        # Remote and hook output can contain secrets. Do not echo it.
-        if result.returncode:
-            payload['remote_check'] = verify_remote(repo, op['remote'], op['target'])
-            payload['verified'] = payload['remote_check']['verified']
-            return f"push failed (exit {result.returncode}); check the remote revision before any retry"
-        payload['remote_check'] = verify_remote(repo, op['remote'], op['target'])
-        payload["verified"] = payload['remote_check']['verified']
-        return "" if payload["verified"] else "remote SHA differs from HEAD after push; inspect before any retry"
-    return "unknown operation; nothing executed"
-
-
-def ship(repo: Path | None, apply: bool, messages: list[str], paths: list[str], to: str = "",
-         skip_fetch: bool = False, checks: list[str] | None = None,
-         check_only: bool = False, check_timeout: int = 900, cleanup_report: bool = False) -> dict:
-    payload = dict(mode="apply" if apply else "plan", blockers=[], warnings=[], pending=[], done=[])
-    if repo is None:
-        payload["blockers"].append("not in a Git repository")
-        return payload
-    if apply and skip_fetch:
-        payload['blockers'].append('--skip-fetch is inspection-only; Apply requires fresh remote state')
-        return payload
-    remote = destination(repo, out(repo, "branch", "--show-current"))[0]
-    if (not skip_fetch and not check_only and remote and remote != "."
-            and run(repo, "fetch", "--quiet", remote, timeout=60, env=NET_ENV).returncode):
-        payload["blockers"].append(f"fetch {remote} failed; remote state unknown")
-    info = inspect(repo, to)
-    ops, blockers, warnings = plan(repo, info, paths, messages, apply)
-    cleanup = worktree_plan(repo) if cleanup_report else []
-    # Shipping does not authorize deleting branches, worktrees or leftovers.
-    # Keep candidates visible; cleanup needs a separately reviewed selection.
-    repo_info = {k: v for k, v in info.items() if k != "blockers" and (v or k in ("ahead", "behind"))}
-    repo_info["buckets"] = {k: cap(v) for k, v in info["buckets"].items() if v}
-    payload.update(pending=ops, warnings=warnings, cleanup=cleanup, deploy=deploy_hints(repo), repo=repo_info,
-                   check_candidates=discover(repo))
-    payload["blockers"].extend(blockers)
-    if check_only:
-        payload['mode'] = 'check'
-        payload['blockers'] = list(info['blockers'])
-    if apply and ops and payload.get('check_candidates') and not checks:
-        payload['blockers'].append('review check_candidates and pass required commands with --check')
-    push_only_checks = apply and not messages and not paths and bool(checks)
-    if push_only_checks and any(row['xy'] != '??' for row in status(repo)):
-        payload['blockers'].append('push-only checks require a clean tracked tree; preserve local edits and validate committed HEAD')
-    if (apply and ops or check_only) and not payload['blockers'] and checks:
-        checked_head = out(repo, 'rev-parse', 'HEAD')
-        payload['checks'], error = execute(repo, checks, check_timeout)
-        if error:
-            payload['blockers'].append(error)
-        elif (checked_head != out(repo, 'rev-parse', 'HEAD')
-              or info['branch'] != out(repo, 'branch', '--show-current')):
-            payload['blockers'].append('HEAD or branch changed during checks; plan again')
-        # Formatters and generated files can change the commit set.
-        if not payload['blockers']:
-            fresh = inspect(repo, to)
-            if (fresh['remote'], fresh['target']) != (info['remote'], info['target']):
-                payload['blockers'].append('push destination changed during checks; plan again')
-            if push_only_checks and any(row['xy'] != '??' for row in status(repo)):
-                payload['blockers'].append('checks changed tracked files; review and commit them before pushing')
-            info = fresh
-            ops, blockers, warnings = plan(repo, info, paths, messages, apply)
-            payload.update(pending=ops)
-            payload['blockers'].extend(blockers)
-            payload['warnings'].extend(warnings)
-    if check_only:
-        if not checks:
-            payload['blockers'].append('check-only requires at least one --check command')
-        return payload
-    if apply and not payload["blockers"]:
-        while payload["pending"]:
-            op = payload["pending"][0]
-            try:
-                error = step(repo, op, info, messages, payload)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                payload['interrupted'] = op['op']
-                error = f"{op['op']} interrupted ({type(exc).__name__}); inspect Git state before any retry"
-            if error:
-                payload["blockers"].append(error)
-                break
-            payload["done"].append(dict(payload["pending"].pop(0), sha=out(repo, "rev-parse", "HEAD")))
-            if "revalidate" in payload:
-                break
-        payload["left"] = cap([p for row in status(repo) for p in row["paths"]])
-    return {k: v for k, v in payload.items() if v or k in ("blockers", "warnings", "pending", "done")}
-
-
-def current_repo() -> Path | None:
-    result = subprocess.run(["git", "rev-parse", "--show-toplevel"], text=True, capture_output=True)
-    return Path(result.stdout.strip()) if result.returncode == 0 else None
+    with ThreadPoolExecutor(6) as pool:
+        rows = list(pool.map(line, repos))
+    titles = ('READY TO SHIP', 'UNFINISHED, leave these', 'COULD NOT CHECK')
+    lines = [part for n, title in enumerate(titles) if (group := [t for k, t in rows if k == n]) for part in (title, *group)]
+    quiet = [t for k, t in rows if k == 3]
+    return [*lines, f"NOTHING TO SHIP: {len(quiet)} other project(s)"]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--apply", action="store_true", help="scan, commit, integrate, push, verify (never cleanup)")
-    modes.add_argument("--verify-only", action="store_true", help="read remote SHA without fetching, committing or pushing")
-    modes.add_argument("--check-only", action="store_true", help="run --check commands without committing or pushing")
-    modes.add_argument('--status', action='store_true', help='read the saved repository release journal')
-    modes.add_argument('--landed', metavar='SHA', help='deploy and publish the verified remote default SHA without pushing')
-    parser.add_argument('--all', action='store_true', help='inspect this repository and its worktrees; add --plan-only for the release summary')
-    parser.add_argument('--resume', action='store_true', help='reconcile and resume the saved repo-wide release')
-    parser.add_argument('--profile', default='', help='reviewed ship.toml in this repository or Git ship state')
-    parser.add_argument('--new-release', action='store_true', help='deliberately release an unchanged completed commit again; never overrides an uncertain run')
-    parser.add_argument("--check", action="append", default=[], help="reviewed check command, no shell; repeatable")
-    parser.add_argument("--check-timeout", type=int, default=900, help="seconds per check (default: 900)")
-    parser.add_argument("--cleanup-report", action="store_true", help="include worktree cleanup candidates; never removes them")
-    parser.add_argument("--plan-only", action="store_true", help="plan only; this is the default")
-    parser.add_argument("--skip-fetch", action="store_true", help="do not fetch before planning")
-    parser.add_argument("--json", action="store_true", help="print JSON; this is the default")
-    parser.add_argument("-m", "--message", action="append", default=[], help="commit message paragraph; repeatable")
-    parser.add_argument("--to", default="", help="remote branch to ship onto (default: the upstream)")
-    parser.add_argument("paths", nargs="*", help="exact paths to commit (default: the commit bucket)")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--prepare', metavar='SHA', help='CI only: check and save a Worker build without releasing')
+    mode.add_argument('--landed', metavar='SHA', nargs='?', const='', help='release this landed commit (default: remote main)')
+    for name in ('land', 'resume', 'submit', 'undo', 'clean', 'everything'):
+        mode.add_argument('--' + name, action='store_true')
+    parser.add_argument('--supersede', action='store_true',
+                        help='run the unconfirmed step again: the provider shows it never went out')
+    # Older notes call the plan `--all --plan-only`. It is the default now.
+    parser.add_argument('--all', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--plan-only', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.landed is not None and (not args.landed or args.all or args.resume or args.message):
-        parser.error('--landed requires a full SHA and cannot consolidate or resume')
-    if args.plan_only and (args.resume or args.landed):
-        parser.error('--plan-only cannot release or resume')
-    if args.check_timeout < 1:
-        parser.error('--check-timeout must be positive')
-    if args.new_release and (not args.all or not args.apply or args.resume):
-        parser.error('--new-release requires --all --apply and never replays an unfinished run')
-    if args.plan_only and (args.apply or args.check_only or args.verify_only):
-        print(json.dumps({"mode": "apply", "blockers": ["--plan-only and the selected mode contradict; run one of them"],
-                          "warnings": [], "pending": [], "done": []}, separators=(",", ":")))
-        return 1
+    releasing = args.land or args.resume or args.submit or args.landed is not None
+    if args.supersede and args.landed is None:
+        parser.error('--supersede goes with --landed')
+    if args.plan_only and (args.prepare or releasing or args.undo or args.clean):
+        parser.error('--plan-only does not release; run ship.py alone for the plan')
+    if args.landed and not re.fullmatch(r'[0-9a-f]{40}', args.landed):
+        parser.error('--landed takes a full 40-character SHA, or nothing for the remote main branch')
+    say = lambda text: print(text, flush=True)
     try:
-        repo = current_repo()
-        if args.all or args.status or args.resume or args.landed:
-            if args.paths or args.to or args.check or args.check_only or args.verify_only or args.skip_fetch:
-                parser.error('repository mode uses its release profile, not task-scoped flags')
-            from ship_all import repository_release
-            payload = repository_release(repo, apply=bool(args.apply or args.resume or args.landed), resume=args.resume, landed=args.landed,
-                                         status_only=args.status, filename=args.profile, brief=args.all and args.plan_only,
-                                         note='\n\n'.join(args.message or []), new_release=args.new_release)
-        elif args.verify_only:
-            if repo is None:
-                payload = {'mode': 'verify', 'blockers': ['not in a Git repository']}
-            else:
-                remote, target, _ = destination(repo, out(repo, 'branch', '--show-current'), args.to)
-                payload = {'mode': 'verify', **verify_remote(repo, remote, target), 'blockers': []}
-                if not payload['verified']:
-                    payload['blockers'].append('remote does not confirm HEAD; inspect status before any retry')
-        else:
-            payload = ship(repo, args.apply, args.message, args.paths, args.to, skip_fetch=args.skip_fetch,
-                           checks=args.check, check_only=args.check_only, check_timeout=args.check_timeout,
-                           cleanup_report=args.cleanup_report)
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        print(json.dumps({'mode': 'apply' if args.apply else 'plan', 'blockers': [
-            f'ship stopped ({type(exc).__name__}); inspect Git state and remote before any retry'],
-            'warnings': [], 'pending': [], 'done': []}))
-        return 1
-    print(json.dumps(payload, separators=(",", ":")))
-    if payload["blockers"]:
-        return 1
-    return 2 if payload.get("pending") and payload['mode'] not in ('check', 'verify') else 0
+        if args.everything:
+            say('\n'.join(everything(Path.home() / 'src')))
+            return 0
+        top = ask(['git', 'rev-parse', '--show-toplevel'], Path.cwd())
+        if not top:
+            raise Blocked('not in a Git repository')
+        repo = Path(top.strip())
+        if args.prepare is not None:
+            from ship_build import prepare
+            try:
+                print(json.dumps(prepare(repo, args.prepare)))
+                return 0
+            except (Blocked, OSError, ValueError, subprocess.SubprocessError) as exc:
+                print(f'CI preparation failed: {exc}', file=sys.stderr)
+                return 1
+        if releasing:
+            return release(repo, args.landed or '', args.resume, args.supersede, say, args.submit, land=args.land)
+        if args.undo:
+            with locked(repo):
+                journal = Journal(repo)
+                journal.read()
+                undo_site(journal, say)
+            return 0
+        if args.clean:
+            # No other local branch, no possible cleanup. Avoid a fetch and a system-wide lsof.
+            if git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads') == 'refs/heads/main':
+                say('  nothing to remove')
+                return 0
+            s = look(repo, cleaning=True)
+            if not clean_up(s['trees'][0]['path'], s['main'], s['landed'], s['trees'], say):
+                say('  nothing to remove')
+            return 0
+        say('\n'.join(plan(repo)))
+        return 0
+    except Blocked as exc:
+        say(f'BLOCKED: {exc}')
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        say(f'BLOCKED: {type(exc).__name__}. Nothing was retried; run ship.py to see where it stands')
+    return 1
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == '__main__':
+    sys.exit(main())
