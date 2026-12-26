@@ -1,6 +1,7 @@
 """One local CI build per Worker tree. Never promote CI's worktree or its dependencies."""
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -42,7 +43,7 @@ def inputs(root, profile):
     paths.extend([Path(__file__), Path(__file__).with_name('ship_release.py'), Path(__file__).with_name('ship_state.py'),
                   home / '.npmrc', home / '.config/gitleaks/config.toml', home / '.agents/checks/fleet-agent-guard.py'])
     paths += [p.parent.parent / 'package.json' for p in paths if p.parent.name == 'bin']
-    files = {str(p): digest(p) for p in paths if p.is_file()}
+    files = {str(p.resolve()): digest(p) for p in paths if p.is_file()}
     return hashlib.sha256(json.dumps([env, files, profile['digest']], sort_keys=True).encode()).hexdigest()
 
 
@@ -94,7 +95,13 @@ def prepare(repo, sha):
     journal.data = {'run_id': 'ci-' + uuid.uuid4().hex[:16]}
     log = log_path(journal, 'build')
     log.parent.mkdir(mode=0o700, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=cache) as temp:
+    # One writer per repo. A failed or interrupted recheck must retire the old pass.
+    # Use a separate lock because --land already holds the release lock when it runs CI.
+    with (cache / 'writer.lock').open('a') as lock, tempfile.TemporaryDirectory(dir=cache) as temp:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        ready = cache / 'ready'
+        if ready.exists() or ready.is_symlink():
+            ready.rename(Path(temp) / 'old')
         root = Path(temp) / 'source'
         git(repo, 'worktree', 'add', '--detach', str(root), sha)
         try:
@@ -126,10 +133,6 @@ def prepare(repo, sha):
             bundle.mkdir()
             (root / OUTPUT).rename(bundle / 'output')
             write_private(bundle / 'receipt.json', receipt)
-            # A reader racing replacement verifies its own copy. A crash can only cause a miss.
-            ready = cache / 'ready'
-            if ready.exists():
-                ready.rename(Path(temp) / 'old')
             bundle.rename(ready)
             return report
         finally:
@@ -164,6 +167,8 @@ def promote(repo, profile, journal, say):
                 raise Blocked('stale CI build')
             shutil.copytree(ready / 'output', target, symlinks=True)
             verify(root, dict(record, sha=sha))
+            if json.loads((ready / 'receipt.json').read_text()) != record:
+                raise Blocked('CI restarted during verification')
             break
         except (Blocked, ValueError, TypeError, OSError, KeyError) as exc:
             if attempt:

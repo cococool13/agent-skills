@@ -491,6 +491,15 @@ verify = ["true"]
         self.assertEqual(data['built_from'], source)
         self.assertEqual(data['validated_sha'], self.sha)
 
+    def test_failed_recheck_invalidates_the_previous_build(self):
+        self.compiler.write_text('#!/bin/sh\nexit 1\n')
+        with self.assertRaises(Blocked):
+            self.builder.prepare(self.repo, self.sha)
+        self.assertFalse(self.receipt.exists())
+        with self.assertRaises(Blocked):
+            self.go()
+        self.deploy.assert_not_called()
+
     def test_foreign_source_rebuilds(self):
         self.receipt.write_text(json.dumps(dict(self.record, source=self.git('rev-parse', 'HEAD~1'))))
         self.go()

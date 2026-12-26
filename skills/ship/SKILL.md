@@ -26,7 +26,7 @@ Use this checkout’s script when testing changes. Include this chat’s work an
 | No profile | `ci ship`, confirm merge, cover [Cloudflare](references/cloudflare.md) and [native](references/native.md) targets |
 | Submit | `ship.py --submit`, then missing stores once |
 
-Run in a managed background session. After ACCEPTED, Cohen can move on. Keep monitoring through completion. CI prepares eligible builds automatically. Never force push, bypass hooks or repeat an uncertain write. Check the provider, then `--resume` within authorization. Only if the sole uncertain operation never ran, use `--landed <sha> --supersede`.
+Run in a managed background session. After ACCEPTED, Cohen can move on. Keep monitoring through completion. CI prepares eligible builds automatically. Never force push, bypass hooks, expose secrets, delete unmerged work or repeat an uncertain write. Ask only for spending, live price changes, data loss or access only Cohen can provide. Check the provider, then `--resume` within authorization. Only if the sole uncertain operation never ran, use `--landed <sha> --supersede`.
 
 Finish outside targets. Exercise the main action in Aside or the app. Undo broken sites with `--undo` unless restored. Store uploads are irreversible. Fix failures and continue. Land packaging edits once without republishing. For agent-skills run `skills install && skills check`, for Mecca `mecca sync-clients --status`. Run `--clean` when listed. Report live links, builds, submissions, omissions and blockers separately.
 
