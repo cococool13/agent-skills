@@ -169,7 +169,13 @@ def confirmed(checkout: Path, row: dict, journal: Journal, name: str) -> dict:
             python = journal.path.parents[2] / '.venv-asc/bin/python'
             if python.is_file():
                 argv[0] = str(python)
-        evidence = read_json(argv, contained(checkout, row.get('cwd', '.')), min(300, row.get('timeout', 1800)))
+        cwd = contained(checkout, row.get('cwd', '.'))
+        # cf reads cloudflare.config.ts from cwd even for --worker queries. A prebuilt
+        # checkout has no node_modules. Run its exact verifier from outside the project.
+        if journal.data.get('ci_tree') and argv[:2] == ['node', 'scripts/release-status.mjs']:
+            argv[1] = str(contained(cwd, argv[1]))
+            cwd = Path.home()
+        evidence = read_json(argv, cwd, min(300, row.get('timeout', 1800)))
     except Blocked as exc:
         raise type(exc)(f'{label} is not confirmed: {exc}')
     if not isinstance(evidence, dict) or evidence.get('sha') != journal.data['sha'] or evidence.get(flag) is not True:

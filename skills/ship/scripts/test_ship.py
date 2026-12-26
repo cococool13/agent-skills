@@ -499,6 +499,16 @@ verify = ["true"]
         self.assertEqual(data['built_from'], source)
         self.assertEqual(data['validated_sha'], self.sha)
 
+    def test_prebuilt_worker_query_uses_landed_script_without_loading_project_config(self):
+        journal = Journal(self.repo)
+        journal.data = {'sha': self.sha, 'ci_tree': self.record['ci_tree'], 'run_id': 'example'}
+        row = {'verify': ['node', 'scripts/release-status.mjs', '{sha}']}
+        with patch.object(ship_release, 'read_json', return_value={'sha': self.sha, 'deployed': True}) as read:
+            ship_release.confirmed(self.repo, row, journal, 'deploy')
+        argv, cwd, _ = read.call_args.args
+        self.assertEqual(argv, ['node', str(self.repo / 'scripts/release-status.mjs'), self.sha])
+        self.assertEqual(cwd, Path.home())
+
     def test_failed_recheck_invalidates_the_previous_build(self):
         self.compiler.write_text('#!/bin/sh\nexit 1\n')
         with self.assertRaises(Blocked):
