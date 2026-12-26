@@ -8,3 +8,14 @@
 0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/website-upgrade/scripts/test_fingerprint_run.py:generic-api-key:209
 0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/website-upgrade/scripts/test_fingerprint_run.py:generic-api-key:237
 0c731278cc3d176f9ea6891ca6d1d2ae86b82f0b:skills/website-upgrade/scripts/test_fingerprint_run.py:generic-api-key:291
+
+# Historical evals/scores.json SHA hashes flagged as generic-api-key
+64f61423178833336023fbb6ec6c7349ebec270b:evals/scores.json:generic-api-key:54
+35c70f6eac3403670a60bb2d0268d14a9a6ee5e5:evals/scores.json:generic-api-key:54
+d9eeb46838cab6dad45cdf9569d59e80daeca1d8:evals/scores.json:generic-api-key:54
+17710c1db0f00324b4265058408d8aa397f8d59a:evals/scores.json:generic-api-key:68
+17710c1db0f00324b4265058408d8aa397f8d59a:evals/scores.json:generic-api-key:159
+65694cd503f930d2f66b78047a52eaf4c1f31d0f:evals/scores.json:generic-api-key:68
+65694cd503f930d2f66b78047a52eaf4c1f31d0f:evals/scores.json:generic-api-key:159
+5ce71819f88221d95a6bd77d7e258202b15920aa:evals/scores.json:generic-api-key:68
+5ce71819f88221d95a6bd77d7e258202b15920aa:evals/scores.json:generic-api-key:159
