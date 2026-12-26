@@ -442,16 +442,16 @@ def cmd_eval(args):
     m, s, cases = manifest(), scores(), load_cases()
     use, names = uses(m), [n for n, e in m["skills"].items() if not theirs(e)]
     keys = {n: key(open(f"{MINE}/{n}/SKILL.md").read()) for n in names}
-    todo = [n for n in names if "--all" in args or n in args or s["help"].get(n, {}).get("key") != keys[n]]
+    todo = [n for n in names if "--all" in args or n in args or s["help"].get(n, {}).get("hash") != keys[n]]
     with cf.ThreadPoolExecutor(12) as pool:
         picking = None
-        if "--all" in args or s["picking"].get("key") != menu_key(m, use):
+        if "--all" in args or s["picking"].get("hash") != menu_key(m, use):
             picking = pool.submit(score_picking, m, use, cases)
         for n, r in zip(todo, pool.map(lambda n: score_help(n, cases), todo)):
-            s["help"][n] = {"key": keys[n]} | r
+            s["help"][n] = {"hash": keys[n]} | r
             print(f"{n}: none {r['none']}, before {r['old']}, now {r['new']} ({r['prompts']} prompts)")
         if picking:
-            s["picking"] = {"key": menu_key(m, use)} | picking.result()
+            s["picking"] = {"hash": menu_key(m, use)} | picking.result()
             print("picking", s["picking"])
     s["help"] = {n: s["help"][n] for n in sorted(names)}
     with open(SCORES, "w") as f:
@@ -486,11 +486,11 @@ def problems():
             bad.append(f"{n}: SKILL.md is {len(body)} characters; move detail to references/ (limit 6000)")
         bad += [f"{n}: broken link {r}" for r in re.findall(r"\]\((?!https?:|#|mailto:)([^)#\s]+)", body) if not os.path.exists(f"{MINE}/{n}/{r}")]
         h = s["help"].get(n, {})
-        if h.get("key") != key(body):
+        if h.get("hash") != key(body):
             bad.append(f"{n}: changed since it was scored; run skills eval")
         elif h["new"] < h["old"] - 0.7 or h["new"] < h["none"]:
             bad.append(f"{n}: got worse (none {h['none']}, before {h['old']}, now {h['new']})")
-    if s["picking"].get("key") != menu_key(m, use):
+    if s["picking"].get("hash") != menu_key(m, use):
         bad.append("the skill menu changed since it was scored; run skills eval")
     else:
         bad += [f"picking: {k} is {s['picking'][k]}, floor {v}" for k, v in FLOOR.items() if s["picking"][k] < v]

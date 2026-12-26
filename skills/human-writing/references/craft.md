@@ -2,6 +2,11 @@
 
 Cutting AI tells gets you from 0 to 50. It removes the cringe, but often leaves behind **stiff "anti-AI" prose**: clipped 14-word sentences, comma-only punctuation, zero warmth, and a compliance-checklist cadence. These six craft moves take prose from "cleaned-up AI" to indistinguishable from a sharp human writer.
 
+## Why AI prose (and "anti-AI" prose) sounds synthetic
+Models write for the widest possible reader: they set up the stage, explain what the reader already knows, hedge symmetrically, balance every paragraph to the same weight, and wrap up with a lesson.
+
+Naive "anti-AI" prompts fail for the same reason in reverse. Blanket rules ("12-20 word sentences, no fragments, no figures of speech, zero punctuation variety") turn sloppy AI prose into a sterile 14-word metronome that *also* reads like a machine. Real human writing is **asymmetric**: it starts inside shared context, spends 70% of the words on the one thing that matters, varies clause shape to match the thought, and stops when the point lands.
+
 ## 1. The Information Gradient (start inside shared context)
 LLMs write as if an alien just walked into the room. They recap the topic, explain why it matters, and summarize what they just said. A sharp human assumes the reader is already in the room and starts at the **first delta**.
 
