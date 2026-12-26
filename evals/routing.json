@@ -171,6 +171,31 @@
       "prompt": "/be-ambitious — make this prompt deeper like a top pro would ask it, without expanding scope.",
       "expected": "be-ambitious",
       "not_expected": ["prompt-rewrite", "be-delusional"]
+    },
+    {
+      "prompt": "Check my global agent setup, hooks, MCP servers, and permissions on this Mac.",
+      "expected": "agent-setup",
+      "not_expected": ["mac-cleanup", "ship"]
+    },
+    {
+      "prompt": "Catch me up on all past sessions, unfinished work, and stale PRs across my projects.",
+      "expected": "catch-up",
+      "not_expected": ["review", "ship"]
+    },
+    {
+      "prompt": "Tighten the pacing and cut dead air in this video edit.",
+      "expected": "edit-the-cut",
+      "not_expected": ["glaze", "subtract"]
+    },
+    {
+      "prompt": "Generate a hero illustration with Gemini image generation for this landing page.",
+      "expected": "gemini-image-gen",
+      "not_expected": ["website-upgrade", "typography"]
+    },
+    {
+      "prompt": "Which React UI component library should I pick for this app?",
+      "expected": "use-ui-libraries",
+      "not_expected": ["website-upgrade", "mobbin-design"]
     }
   ]
 }
