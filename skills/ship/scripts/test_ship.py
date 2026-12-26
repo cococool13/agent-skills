@@ -335,6 +335,14 @@ class ReleaseTests(GitFixture):
         self.commit()
         self.assertEqual(self.go(resume=True), 0)
 
+    def test_first_fetch_after_remote_merge_reports_the_new_tip(self):
+        previous = self.git('rev-parse', 'HEAD')
+        merged = self.profile()
+        # A GitHub squash advances main without updating our local tracking ref.
+        self.git('update-ref', 'refs/remotes/origin/main', previous)
+        self.assertEqual(ship_release.remote_tip(self.repo, 'origin', 'main'), merged)
+        self.assertEqual(self.git('rev-parse', 'origin/main'), merged)
+
     def test_only_the_remote_main_commit_is_released(self):
         landed = self.profile()
         local = self.commit(push=False)

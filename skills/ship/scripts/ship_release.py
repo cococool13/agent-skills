@@ -435,9 +435,11 @@ def remote_tip(repo: Path, remote: str, main: str) -> str:
                              '--no-write-fetch-head', remote, f'refs/heads/{main}:{ref}'],
                             capture_output=True, text=True, timeout=120, env=ENV)
     for line in result.stdout.splitlines():
-        fields = line.split()
-        if not result.returncode and len(fields) == 4 and fields[-1] == ref and re.fullmatch('[a-f0-9]{40}', fields[2]):
-            return fields[2]
+        # The first character is a status flag. A fast-forward uses a literal space.
+        fields = line[1:].split()
+        if (not result.returncode and line.startswith((' ', '=', '*')) and len(fields) == 3
+                and fields[2] == ref and re.fullmatch('[a-f0-9]{40}', fields[1])):
+            return fields[1]
     raise Blocked(f'cannot fetch {remote}/{main}')
 
 
