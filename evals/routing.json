@@ -1,7 +1,17 @@
 {
   "version": 2,
-  "description": "Positive and near-miss negative routing test cases covering all 31 personal skills in cococool13/agent-skills.",
+  "description": "Positive and near-miss negative routing test cases covering all 32 personal skills in cococool13/agent-skills.",
   "cases": [
+    {
+      "prompt": "Make the typography world-class across this app and its website.",
+      "expected": "typography",
+      "not_expected": ["website-upgrade", "subtract"]
+    },
+    {
+      "prompt": "Our site has 30 font sizes and the text jumps when the fonts load. Fix it.",
+      "expected": "typography",
+      "not_expected": ["website-upgrade", "glaze"]
+    },
     {
       "prompt": "Glaze this app from its App Store listing through the paywall.",
       "expected": "glaze",
