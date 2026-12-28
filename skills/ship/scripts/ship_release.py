@@ -207,7 +207,7 @@ def run_step(checkout: Path, row: dict, journal: Journal, name: str, say):
     result = execute(substitute(row['argv'], journal), contained(checkout, row.get('cwd', '.')), row.get('timeout', 1800), log)
     if result != 'passed':
         try:
-            return confirmed(checkout, row, journal, name)
+            evidence = confirmed(checkout, row, journal, name)
         except Blocked:
             if is_mac(row) and not went_public(journal):
                 journal.forget(name)
@@ -217,6 +217,10 @@ def run_step(checkout: Path, row: dict, journal: Journal, name: str, say):
                 journal.forget(name)
                 raise Blocked(f'{label} {result}. The site did not change, so --resume runs it again. Log: {log}')
             raise Blocked(f'{label} {result}. It may or may not have gone out, so it was not repeated. Log: {log}')
+        if is_mac(row):  # The proof covers the download and feed. The site and server deploy after them.
+            raise Blocked(f'{label} {result}. The download is live, but a later step did not run. Finish it by hand; '
+                          f'then --resume closes the release. Log: {log}')
+        return evidence
     journal.done(name, seconds=round(time.monotonic() - started))
 
 
