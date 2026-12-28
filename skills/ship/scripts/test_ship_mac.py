@@ -95,6 +95,14 @@ class MacRelease(GitFixture):
             self.assertNotIn('before anything went public', str(caught.exception))
         self.assertEqual((self.root / 'tried').read_text(), 'x\n')
 
+    def test_live_download_does_not_hide_a_failed_site_deploy(self):
+        self.lumen('true', f'cp dist/Skel.dmg {self.root}/live; echo x >>{self.root}/tried; false')
+        with patch.object(mac, 'fetch', side_effect=lambda url: (self.root / 'live').open('rb')):
+            with self.assertRaisesRegex(Blocked, 'a later step did not run'):
+                release(self.repo, say=lambda _: None)
+            release(self.repo, resume=True, say=lambda _: None)
+        self.assertEqual((self.root / 'tried').read_text(), 'x\n')
+
     def test_signed_feed_must_match_current_local_release(self):
         with contextlib.chdir(self.repo):
             Path('dist').mkdir()
