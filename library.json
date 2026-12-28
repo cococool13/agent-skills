@@ -150,7 +150,7 @@
       ]
     },
     "apple-code-skills": {
-      "when": "Write or fix Swift, SwiftUI, SwiftData, StoreKit, RevenueCat, Screen Time, App Intents, localization, accessibility or slow Xcode builds.",
+      "when": "Write or fix Swift, SwiftUI, SwiftData, StoreKit, RevenueCat, Screen Time, App Intents, localization, accessibility or slow Xcode builds. Also Blood (.blood) code.",
       "skills": [
         "swiftui-expert-skill",
         "write-swift",
@@ -169,7 +169,8 @@
         "xcode-build-fixer",
         "sim-pool",
         "xcode-integration:*",
-        "slim-sim"
+        "slim-sim",
+        "blood"
       ]
     },
     "cloudflare-skills": {
@@ -429,6 +430,11 @@
       "from": "DannyMac180/skills@5f9885d80fb9eb5a9fb4d28565a0dc3181bb3e09:be-delusional",
       "use": "Escalate a modest task or idea by 10x-100x into a concrete, verifiable, ambitious target ('be delusional'). Names the hidden ceiling and proposes a bold reframe.",
       "sha": "abaf77a2a39cb287"
+    },
+    "blood": {
+      "from": "anomalyco/blood@92cc1e5db38106774967c219e4c5d39e4b440aa7:skills/blood",
+      "use": "Use when a task touches .blood files, package.blood, workspace.blood, the blood command or a Blood compiler error.",
+      "sha": "0a0d0293f7f1c2c1"
     },
     "break-ui": {
       "from": "emilkowalski/skills@82d613b20ae1ef6e8c1951232d8f8edabf784f95:skills/break-ui",

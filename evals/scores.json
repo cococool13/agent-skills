@@ -1,11 +1,11 @@
 {
  "picking": {
-  "hash": "85cd973bfa9ead57",
+  "hash": "1356c980c9a9e84b",
   "suitable": 0.982,
-  "exact": 0.875,
-  "quiet": 0.71,
+  "exact": 0.893,
+  "quiet": 0.72,
   "prompts": 212,
-  "listing_tokens": 798
+  "listing_tokens": 804
  },
  "help": {
   "agent-browsing": {
