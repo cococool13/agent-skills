@@ -240,7 +240,7 @@
    "prompts": 0
   },
   "typography": {
-   "hash": "5071d07bcb5df9ca",
+   "hash": "b335cc778f2c5017",
    "none": 0.0,
    "old": 0.0,
    "new": 0.0,
@@ -254,10 +254,10 @@
    "prompts": 3
   },
   "web-research-routing": {
-   "hash": "e78847bd1f48284a",
-   "none": 4.0,
-   "old": 5.0,
-   "new": 5.0,
+   "hash": "cd0cfcff62aa126e",
+   "none": 4.2,
+   "old": 4.8,
+   "new": 4.8,
    "prompts": 3
   },
   "website-upgrade": {
