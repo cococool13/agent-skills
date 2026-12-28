@@ -177,6 +177,7 @@ class ReleaseTests(GitFixture):
             report = dict(action='merged', dry_run=False, commit_sha=checked)
             self.assertEqual(self.go(land=True), 0)
             self.assertEqual(Journal(self.repo).read()['landed'], sha)
+            self.assertEqual(Journal(self.repo).read()['checked'], checked)
             self.assertEqual(self.actions().count('worker'), 1)
 
     def test_unsaved_edits_stay_behind_when_landing(self):
@@ -425,7 +426,7 @@ class ReleaseTests(GitFixture):
             self.assertEqual(self.go(), 0)
         self.assertIn('already passed when it landed', '\n'.join(self.said))
 
-    def squashed(self, same=True, script=''):
+    def squashed(self, same=True, script='', linked=True):
         """A PR head with a receipt, squashed onto main under a new SHA."""
         self.commit('ci.toml', '[[stages]]\nname="test"\ncmd="just check"\n')
         if script:
@@ -435,15 +436,18 @@ class ReleaseTests(GitFixture):
         original = subprocess.run
         def tools(argv, **kw):
             if argv[0] == 'gh':
-                return subprocess.CompletedProcess(argv, 0, head + '\n', '')
+                return subprocess.CompletedProcess(argv, 0, head + '\n' if linked else '', '')
             if argv[0] == 'ci':
                 return subprocess.CompletedProcess(argv, 0 if argv[2] == head else 2)
             return original(argv, **kw)
         with patch.object(subprocess, 'run', side_effect=tools):
-            return ship_release.reusable(self.repo, landed, ['ci', 'check'])
+            return ship_release.reusable(self.repo, landed, ['ci', 'check'], '' if linked else head)
 
     def test_receipt_survives_a_squash_merge(self):
         self.assertTrue(self.squashed())
+
+    def test_receipt_counts_before_github_links_the_squash(self):
+        self.assertTrue(self.squashed(linked=False))
 
     def test_receipt_for_other_files_does_not_count(self):
         self.assertFalse(self.squashed(same=False))
