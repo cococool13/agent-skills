@@ -9,7 +9,7 @@ Release the backend and site first; old app versions must keep working against t
 - **Ship it:** upload with the project's script and wait until the build reads `VALID` in TestFlight.
 - **Submit it:** submit that same build for App Review. Fill in What's New from the changelog, attach current screenshots, and set the version to release automatically after approval, to everyone, with no phased release. Submit once. If the answer is unclear, read `asc review status --app <id>` instead of submitting again.
 
-The `asc-*` skills cover signing, metadata and rejections. Lumen also has Projector on tvOS and iPad.
+The `asc-*` skills cover signing, metadata and rejections. Skel also ships on tvOS and iPad.
 
 ## Android
 

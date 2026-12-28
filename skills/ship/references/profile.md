@@ -6,7 +6,7 @@ One file at the repo root says how this project is released. Unknown fields fail
 version = 1
 main = "main"
 remote = "origin"
-mac = "Lumen"                        # optional: a Mac channel in scripts/ship_mac.py
+mac = "Skel"                        # optional: a Mac channel in scripts/ship_mac.py
 artifacts = ["dist"]                 # optional: built files to scan and pin
 external_targets = ["Partner page"]  # optional: released by hand; ship exits 2 to remind you
 

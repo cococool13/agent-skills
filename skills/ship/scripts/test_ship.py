@@ -655,7 +655,7 @@ class ProfileTests(GitFixture):
         self.assertTrue(self.load('[[publish]]\nargv=["asc","--submit"]\nverify=["status"]\n')['publish'])
 
     def test_old_integration_field_and_private_profile_still_load(self):
-        self.assertEqual(self.load('integration="direct"\nmac="Lumen"\n')['publish'][0]['name'], 'Lumen Mac + site')
+        self.assertEqual(self.load('integration="direct"\nmac="Skel"\n')['publish'][0]['name'], 'Skel Mac + site')
         (self.repo / 'ship.toml').unlink()
         self.assertEqual(load_profile(self.repo), {})
         state_dir(self.repo).mkdir()
