@@ -348,7 +348,7 @@ def summary(profile: dict, journal: Journal) -> list[str]:
     return lines + [f'  WAITING    {w}: say "submit it"' for w in journal.data.get('waiting', [])]
 
 
-def reusable(repo: Path, sha: str, argv: list[str]) -> bool:
+def reusable(repo: Path, sha: str, argv: list[str], checked='') -> bool:
     """`ci ship` already ran these checks on this exact tree and kept a receipt."""
     if argv == ['just', 'check']:
         # Only unconditional stages count. Task definitions and scoped checks can be skipped.
@@ -362,14 +362,17 @@ def reusable(repo: Path, sha: str, argv: list[str]) -> bool:
         return False  # Pivot's publisher wants a receipt for the landed commit itself, so make one
     try:
         return any(subprocess.run(['ci', 'status', rev], cwd=repo, capture_output=True, timeout=30).returncode == 0
-                   for rev in same_files(repo, sha))
+                   for rev in same_files(repo, sha, checked))
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
-def same_files(repo: Path, sha: str):
+def same_files(repo: Path, sha: str, checked: str):
     """The landed commit, then the PR head it was squashed from. `ci ship` keeps its receipt under the head."""
     yield sha
+    if checked:  # This run landed it and compared the files. GitHub may not link a new squash to its PR yet.
+        yield checked
+        return
     found = subprocess.run(['gh', 'api', f'repos/{{owner}}/{{repo}}/commits/{sha}/pulls', '--jq', '.[].head.sha'],
                            cwd=repo, capture_output=True, text=True, timeout=30, env=ENV)
     trees = lambda *revs: subprocess.run(['git', '-C', str(repo), 'rev-parse', *(r + '^{tree}' for r in revs)],
@@ -411,7 +414,7 @@ def validate(repo: Path, profile: dict, journal: Journal, say) -> Path:
     skip = not profile['artifacts'] and not profile['prepare']
     def check(row):
         command, started = shlex.join(row['argv']), time.monotonic()
-        if phase == 'checks' and skip and row['cwd'] == '.' and reusable(repo, sha, row['argv']):
+        if phase == 'checks' and skip and row['cwd'] == '.' and reusable(repo, sha, row['argv'], journal.data.get('checked', '')):
             result, note = 'passed', 'already passed when it landed'
         else:
             result = execute(row['argv'], contained(checkout, row['cwd']), row['timeout'], log_path(journal, phase))
@@ -666,7 +669,7 @@ def release_locked(repo: Path, sha: str, resume: bool, supersede: bool, say, sub
                 good = old.get('landed') if old.get('phase') == 'complete' else old.get('previous')
                 journal.data = {}
                 journal.save(run_id='ship-' + uuid.uuid4().hex[:16], landed=sha, sha=sha, phase='validating', usual=usual,
-                             previous=good, profile_digest=profile['digest'], main=main, remote=remote, operations={},
+                             previous=good, profile_digest=profile['digest'], main=main, remote=remote, operations={}, checked=checked,
                              started_at=time.time())
                 if profile.get('ci_build'):
                     from ship_build import promote
