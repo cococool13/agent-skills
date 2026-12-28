@@ -15,7 +15,7 @@ Read-only checks on artifacts already in the tree or a path the user named:
 
 Look for hardened runtime (required for notarization), library validation vs Sparkle (Sparkle's own docs: hardened runtime / library validation can block locally signed debug loads; distribution uses Developer ID), leftover `get-task-allow` on a shipping build, and entitlements the app does not need.
 
-Installer / DMG: clean layout (app plus an `/Applications` symlink is the usual Developer ID DMG advice from Sparkle), no extra executables the user did not expect, quarantine is Gatekeeper's job — do not instruct the user to strip quarantine (`xattr -d com.apple.quarantine`) as a support workaround.
+Installer / DMG: built with `mac-dmg`, so a double-click installs it (`~/src/mac-dmg/README.md`); a sandboxed app gets that tool's drag layout, no extra executables the user did not expect, quarantine is Gatekeeper's job — do not instruct the user to strip quarantine (`xattr -d com.apple.quarantine`) as a support workaround.
 
 ## Notarization (read-only)
 

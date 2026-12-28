@@ -144,6 +144,7 @@ def publish(product, sha, going_public):
     dmg = artifact(product)
     run('xcrun', 'stapler', 'validate', dmg)
     run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', dmg)
+    run('mac-dmg', '--check', dmg)
     if product in ('Berth', 'Ember'):
         run('scripts/make-appcast-item.sh', dmg)
         site = Path('site/public' if product == 'Berth' else 'site')

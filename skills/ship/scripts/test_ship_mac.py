@@ -27,7 +27,7 @@ class MacRelease(GitFixture):
         sha = self.git('rev-parse', 'HEAD')
         original = mac.run
         def run(*args, **kw):
-            if args[0] not in ('spctl', 'xcrun'):
+            if args[0] not in ('spctl', 'xcrun', 'mac-dmg'):
                 original(*args, **kw)
         def fetch(url):
             self.assertEqual(url, 'https://lumen.cohencool.com/downloads/Lumen.dmg')
@@ -61,7 +61,7 @@ class MacRelease(GitFixture):
         self.git('push', '-q', 'origin', 'HEAD')
         original = mac.run
         def run(*args, **kw):
-            if args[0] not in ('spctl', 'xcrun'):
+            if args[0] not in ('spctl', 'xcrun', 'mac-dmg'):
                 original(*args, **kw)
         def execute(argv, cwd, timeout, log):
             if not any(a.endswith('/ship_mac.py') for a in argv):
