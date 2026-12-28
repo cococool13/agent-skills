@@ -5,53 +5,61 @@ description: "Make an app or site's text world-class: one small type scale, clea
 
 # Typography
 
-Change how text looks and loads. Never change copy or features. The standard is https://cuvii.dev/notes/typography/; read it once per session before judging anything, and follow the project's own brand rules where they name a font or color.
+Change how text looks and loads. Never change copy, features, or brand fonts. `S` is this skill's `scripts/` folder.
 
-## 1. Measure before touching anything
+Work in three calls: measure, edit, look. Each extra round costs more than it finds.
 
-1. Work on a branch. Screenshot every screen and page: 390 px and 1440 px wide on the web; default and largest Dynamic Type in an app. Keep them in `before/`.
-2. Count the distinct rendered font sizes, not the ones in the CSS. That number is the headline result.
-3. Squint test: turn each shot gray and blur it until words are unreadable. You must still be able to point at the title, then the main action. List each screen that fails and what is competing.
+## 1. Measure
 
-## 2. Set one scale
+In one call, print the styles and screens you will edit and run the measurement:
 
-Read `references/scale.md` for starting values. Rules:
+- **Web:** `node S/audit.mjs --out /tmp/type-NAME --base http://127.0.0.1:PORT --start "npm start"`. It starts the site, follows the home page's links and tabs (or takes paths; `"/>Settings"` opens `/` and clicks Settings), prints rendered sizes, broken rules (measure, line height, heading space, contrast, tabular digits, layout shift with slow fonts, 320 px, 150% text) and ready fallback faces, and writes readable sheets of every page at 390 and 1440. Do not read the scripts, write your own probes, or open the "before" sheets.
+- **iOS:** `S/ios-shots.sh /tmp/type-NAME 'HomeView()' 'SettingsView()' -- Sources/*.swift` draws every screen at the default and largest text size on one sheet. If the app needs packages or an Xcode project, use its own previews or screenshot tests at both sizes. Skip the "before" sheet; the code shows the sizes.
 
-- **At most 8 web steps and 10 app roles.** A size that is not on the scale moves to the nearest step; it never becomes a new step.
-- Each step owns its size, line height and tracking together. Bigger text gets tighter line height and tighter tracking, because gaps grow with size and headings fall apart.
-- Name app styles by role (title, body, caption). Callers must not be able to pass a point size, or the scale leaks within a week.
-- Neighbouring heading steps differ by at least 1.2×, or they look like a mistake. Text steps (14, 16, 18) may sit closer, but never put two of them side by side to show rank; use color or space.
+## 2. Edit everything in one call
 
-## 3. Build hierarchy in this order
+Patch the lines that change; do not retype whole files or add comments. In the same call, run the project's gate and the measurement again.
 
-Stop at the first one that passes the squint test. Pulling every lever at once makes everything loud.
+**Scale.** Every size moves to the nearest step; none becomes a new step. A step owns size, line height and tracking together. Name steps by role. Use only the steps the project needs.
 
-1. **Space.** Space above a heading is at least 2× the space below it, so it belongs to its own text.
-2. **Size**, one step.
-3. **Weight.** At most three weights per screen.
-4. **Color.** Dim the secondary text before you brighten the primary.
+| Web step | Size | Line | Tracking |
+| --- | --- | --- | --- |
+| caption, label, table head | 0.875rem | 1.45 | 0 |
+| body, button, field | 1rem | 1.5 | 0 |
+| lead, article text | 1.125rem | 1.55 | 0 |
+| card title, h3 | 1.375rem | 1.3 | -0.015em |
+| h2, price | clamp 1.75 to 2rem | 1.15 | -0.03em |
+| page title | clamp 2.5 to 4rem | 1.04 | -0.04em |
+| landing hero | clamp 3 to 6rem | 1 | -0.045em |
 
-Then remove divider lines that space has made redundant. Keep lines in tables.
+A condensed or serif display face needs half that tracking. Keep a hero that is already bigger or tighter; it is brand, not a stray.
 
-Watch for status sentences ("This session has ended") styled as headings, and all-caps wide-tracked labels. Both outrank the thing they describe; make them body and sentence case.
+| App role | Size | Weight | Line | Scales with |
+| --- | --- | --- | --- | --- |
+| display (a number that is the point) | 72 | medium | 1.0 | largeTitle |
+| title | 32 | bold | 1.08 | largeTitle |
+| headline | 22 | bold | 1.18 | title2 |
+| body, button | 17 | regular, semibold | 1.35, 1.2 | body |
+| note (any supporting sentence) | 15 | regular | 1.35 | subheadline |
+| caption (status, legal) | 13 | regular | 1.35 | caption |
 
-## 4. Fit the text
+**Hierarchy.** Use the first lever that works, because pulling all of them makes everything loud: space, then size, then weight (3 per screen at most, and only weights the font ships), then dimmer secondary text at 4.5:1 or better.
 
-- Body measure 45 to 65 characters. Balance headings (`text-wrap: balance`), use `pretty` for paragraphs, and keep pairs like "phone-free" together.
-- Choose a font by x-height and how it reads at 14 to 17 px in a real screenshot. Never swap a font that already passes; it costs brand and bytes for nothing.
-- Numbers that change or line up are tabular or mono.
+- Space above a heading is at least 2x the space below it, or it floats between sections. Check adjacent margins and grid gaps, not only the heading's own.
+- A status line, eyebrow or label never outranks the title: caption size, sentence case, no wide tracking.
+- Labels sit close to their descriptions; groups sit apart. Remove dividers that space made redundant; keep them in tables.
+- Prose is `max-width: 34em` (`65ch` runs to 80 characters in most faces), headings `text-wrap: balance`, paragraphs `pretty`. Numbers that change or line up are tabular; big standalone figures are not.
+- Copy over a picture gets one soft shade behind the whole block, a blurred gradient in the picture's own dark color, until the smallest line reads. Keep the picture file.
+- Articles sit in one centered column. On a phone, a table keeps every column in view: tighten its padding or wrap names, never an ID, amount or date.
 
-## 5. Platform work
+**Web loading.** Paste the printed fallback faces (one per weight) and put each family after its web font in the stack. Preload only fonts painted above the fold. If shift remains, something arrives late: reserve its space with `min-height`, never with stand-in words.
 
-- **Web:** `references/web.md` for subsetting, preloads and layout shift.
-- **iOS and Android:** `references/app.md` for scaling, largest-size layouts and font files.
+**App.** One file holds a `ViewModifier` per role with `@ScaledMetric(relativeTo:)` for size, tracking and line spacing; views pass a role, never a number. At `dynamicTypeSize.isAccessibilitySize`, rows of label plus control stack, the screen scrolls, and one button stays pinned. Remove `lineLimit(1)` from labels. Leave 32 between groups and 4 to 8 inside one. A button label under 4.5:1 changes its own color, never the accent. Android: `sp` sizes, `em` tracking, font scale 2.0.
 
-## 6. Prove it
+**Gate.** Copy `S/type-gate.mjs` into the project and add `node type-gate.mjs SCALE_FILE SOURCE_DIRS` to its test command. It fails on any raw size outside the scale (CSS, Tailwind, JSX, Swift, Compose) and is already tested, so do not plant strays.
 
-1. Reshoot everything into `after/` and run the squint test again. A shot of a home screen, an alert or a mid-animation frame does not count; check the contact sheet before trusting it.
-2. Look at the main job on every screen at the largest text size. The key number and main button must both be visible.
-3. Measure layout shift with fonts delayed by 400 ms. Target 0; report anything left and its cause.
-4. Add one check to the project's gate that fails a size off the scale. Without it the old sizes come back.
-5. Run the project's gate and tests.
+## 3. Look
 
-Report the scale as a short table, rendered size counts before and after, a side-by-side of the five most improved screens, and every screen you could not check.
+Open the sheets together. Point at the title, then the main action, on every screen; at the largest text size the key number and main button must both be readable. Fix what fails in one more edit that also reruns the measurement, then open only the sheets that changed. Stop when the list is clean or each leftover has a reason.
+
+Report under 120 words: sizes before and after, the scale, layout shift, anything you could not check.
