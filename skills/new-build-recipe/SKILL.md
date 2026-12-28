@@ -29,6 +29,7 @@ Read `~/.agents/design-refs/DESIGN-PREFS.md`. Cohen's dislikes and the chosen mo
 
 - Use `be-delusional` when scoping ambitious targets before implementation.
 - Build one vertical slice at a time against the approved canvas and verify it live before starting the next; name new project folders in kebab-case under `~/src/`.
+- A Mac app installs with a double-click from a designed disk image: follow `~/src/mac-dmg/README.md` when you write its `scripts/package.sh`.
 - Before committing, run `unslop` on UI surfaces, `code-review` on the diff, project tests/linters, and live UI verification via `agent-browsing` (Aside) or the built-in browser pane.
 - **Exit criteria:** Core user flows work end to end in a real browser/device, all project tests and linters pass, and `unslop` + `code-review` report zero blocker/major findings.
 
