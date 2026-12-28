@@ -24,6 +24,7 @@ CHANNELS = {
     'Ember': ('ember.cohencool.workers.dev', 'downloads/Ember.dmg', 'appcast.xml', 'deploy-site'),
     'Halo': ('cohencool.com/halo', 'download/Halo.dmg', 'appcast.xml', 'release'),
     'Lumen': ('lumen.cohencool.com', 'downloads/Lumen.dmg', '', 'deploy-site'),
+    'Margin': ('margin.cohencool.com', 'download/Margin.dmg', '', 'release'),
     'Mothlight': ('mothlight.cohencool.workers.dev', 'Mothlight.dmg', 'appcast.xml', 'deploy-site'),
     'Pivot': ('pivot-5sx.pages.dev', 'download/Pivot.dmg', 'updates/appcast.xml', 'pivot'),
     'Quire': ('quire-ebz.pages.dev', 'download/{file}', 'appcast.xml', 'quire'),
