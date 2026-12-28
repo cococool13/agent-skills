@@ -65,9 +65,10 @@ def cesura_package():
 
 
 def cesura_publish(dmg):
-    for file in (dmg, dmg.with_suffix('.zip')):
+    # Wrangler guesses the type from the bytes and calls an LZMA disk image application/x-xz.
+    for file, kind in ((dmg, 'application/x-apple-diskimage'), (dmg.with_suffix('.zip'), 'application/zip')):
         run('npx', 'wrangler', 'r2', 'object', 'put', 'cesura-releases/download/' + file.name,
-            '--file', '../' + str(file), '--remote', cwd='site')
+            '--file', '../' + str(file), '--content-type', kind, '--remote', cwd='site')
         verify_bytes(MIRROR + '/download/' + file.name, file)
     run('npx', 'wrangler', 'pages', 'deploy', '../dist/site-deploy', '--project-name=cesura',
         '--branch=main', cwd='site')
