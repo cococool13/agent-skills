@@ -30,6 +30,8 @@ CHANNELS = {
     'Quire': ('quire-ebz.pages.dev', 'download/{file}', 'appcast.xml', 'quire'),
     'Unboxed': ('unboxed.cohencool.workers.dev', 'download/Unboxed.dmg', '', 'release'),
 }
+# Products whose checkout in ~/src has another name.
+CHECKOUTS = {'Skel': 'lumen', 'Spiral': 'spiral-collection'}
 SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 
 
@@ -212,7 +214,7 @@ def main(action, product, sha, run_id):
 
 if __name__ == '__main__':
     product = sys.argv[2]
-    project = 'spiral-collection' if product == 'Spiral' else product.lower()
+    project = CHECKOUTS.get(product, product.lower())
     if product not in CHANNELS or state_dir(Path.cwd()) != state_dir(Path.home() / 'src' / project):
         raise SystemExit('Release channel does not belong to this checkout')
     main(*sys.argv[1:])
