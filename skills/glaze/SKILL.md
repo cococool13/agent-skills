@@ -5,11 +5,24 @@ description: Use when Cohen says glaze or asks to sell, hype, or punch up a prod
 
 # Glaze
 
-Work locally. Keep the original for review. Wait for Cohen’s explicit yes on the finished diff before any live change, including an auto-deploy push, CMS edit or store upload.
+Keep originals and work locally. Wait for Cohen’s explicit approval of the finished diff before any live change, including auto-deploy pushes, CMS edits and store uploads.
 
-1. **Find the buyer.** Read code and docs alongside the live site and store listing. Separate shipped behavior from upcoming changes. Walk the path from discovery to first payoff. Name the moment someone would switch and what they do today. Inventory every headline, listing field, meta description, onboarding step, paywall and empty state in scope. Capture each screen before editing.
-2. **Find the edge.** Pick the leading alternatives for that job, including the built-in or manual way. Compare speed, size, price, privacy and features using primary sources. Run or verify reproducible benchmarks on matching inputs, hardware and versions (at least five runs, report medians). Verify equal output. Prefer double-click to finished file over engine time. Compare like sizes, plans and privacy defaults. Mark gaps unknown.
-3. **Earn the claim.** Keep a short repo `CLAIMS.md` with each factual promise, dated source URL or code/data path, method and limits. Look for a counterexample. Say fastest, smallest or best on a named measure within the proven field. “Only” needs a complete field and “first” needs a historical record. A sample never proves “in the world.” If proof falls short, narrow the claim or show the result. Never invent numbers, reviews, users or awards.
-4. **Sell the outcome.** Draft three leads for the buyer’s biggest objection. Reject any a rival could paste unchanged. Put one concrete payoff first and its proof directly beneath. Make the reader feel the wait, cost or awkward moment they lose. Rewrite every surface around its next payoff. Cut filler and hedging. Keep actions literal, consent clear and price, renewal and limitations visible.
-5. **Show it.** Follow the product’s design system and `~/.agents/design-refs/`. Give the best number or real result the hero position. Use a before/after or sourced comparison table only if it answers a buying question. Remove competing copy. Edit source templates and regenerate. Check that charts, captions and metadata tell the same story.
-6. **Review.** Render the same states at matching sizes. Check narrow screens, truncation and actions. Flag missing captures as unverified. Show paired captures of every changed screen and exact old → new text for every line, including metadata. Account for untouched surfaces and missing evidence. Link the claims file and wait for approval.
+For a single field backed by current CLAIMS.md evidence, check the buyer’s objection and adjacent copy. Lock the other fields. For new or comparative claims, missing proof or broader edits, run the full review below. Never invent facts. Keep actions literal, consent clear and prices, renewals and limits visible.
+
+## Full review
+
+1. Trace discovery to first payoff in code, docs, the live site and store listings. Separate shipped from planned. Name the buyer, their workaround and what would make them switch. Inventory headlines, metadata, listing fields, onboarding, paywalls and empty states in scope.
+2. Check leading rivals and built-in or manual alternatives against primary sources. Match plans, prices, privacy defaults, sizes and features. Time the whole wait separately from engine time. Verify equal output on identical inputs and hardware. For speed claims such as “fastest”, record versions and medians of at least five runs per option.
+3. In the repo’s CLAIMS.md, tie each promise to a dated URL or path, method and limits. Look for counterexamples. Mark gaps unknown. A sample never establishes a worldwide record. Rank only on a named measure within the proven field. “Only” needs exhaustive coverage, “first” historical proof. Narrow unsupported claims. Never invent numbers, users, reviews or awards.
+4. Draft three leads against the biggest objection. Reject any a rival could use unchanged. Lead with the concrete payoff and put proof beneath it. Show the wait, cost or awkward moment the buyer avoids. Give each surface one next action. Keep consent, price, renewal and limits visible.
+5. Follow the product design and ~/.agents/design-refs/. Give the strongest result visual priority. Use sourced comparisons only to answer a buying question. Reconcile charts, captions and metadata. Account for untouched surfaces and evidence gaps.
+
+Match each button to its destination. “Create event” starts an event. “Download” downloads an app. Keep the exact trial, price and renewal terms. Report measured times with their scope. Never convert them to a ratio without checking the arithmetic.
+
+## Deliver every edit
+
+Capture each affected screen before editing. Change source templates, regenerate and check dependent copy. Test narrow screens, truncation and actions. Show paired captures of the same states at matching sizes and exact old → new lines including metadata. Link CLAIMS.md and flag missing proof or captures as unverified.
+
+For one field, end the drafting brief with this instruction, substituting the field name.
+
+> Return only the new headline. Reuse the strongest verified sentence verbatim if it fits.
