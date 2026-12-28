@@ -17,8 +17,8 @@ class MacRelease(GitFixture):
     def test_verified_public_bytes_at_landed_sha_no_republish(self):
         script = self.repo / 'scripts'
         script.mkdir()
-        for name, body in [('package', 'mkdir dist; printf signed >dist/Lumen.dmg'),
-                           ('deploy-site', 'cp dist/Lumen.dmg live')]:
+        for name, body in [('package', 'mkdir dist; printf signed >dist/Skel.dmg'),
+                           ('deploy-site', 'cp dist/Skel.dmg live')]:
             path = script / (name + '.sh')
             path.write_text('#!/bin/sh\n' + body + '\n')
             path.chmod(0o755)
@@ -30,11 +30,11 @@ class MacRelease(GitFixture):
             if args[0] not in ('spctl', 'xcrun', 'mac-dmg'):
                 original(*args, **kw)
         def fetch(url):
-            self.assertEqual(url, 'https://lumen.cohencool.com/downloads/Lumen.dmg')
+            self.assertEqual(url, 'https://lumen.cohencool.com/downloads/Skel.dmg')
             return io.BytesIO(Path('live').read_bytes())
         def execute(action):
             with contextlib.chdir(self.repo), contextlib.redirect_stdout(io.StringIO()) as output:
-                mac.main(action, 'Lumen', sha, 'ship-test')
+                mac.main(action, 'Skel', sha, 'ship-test')
             if action == 'verify':
                 return json.loads(output.getvalue())
         with patch.object(mac, 'run', side_effect=run), patch.object(mac, 'fetch', side_effect=fetch):
@@ -49,13 +49,13 @@ class MacRelease(GitFixture):
         self.assertEqual(self.git('status', '--porcelain'), '')
 
     def lumen(self, package, deploy):
-        """Release a fake Lumen whose two scripts are these shell lines."""
-        for name, body in (('package', 'mkdir -p dist; printf signed >dist/Lumen.dmg; ' + package), ('deploy-site', deploy)):
+        """Release a fake Skel whose two scripts are these shell lines."""
+        for name, body in (('package', 'mkdir -p dist; printf signed >dist/Skel.dmg; ' + package), ('deploy-site', deploy)):
             path = self.repo / 'scripts' / (name + '.sh')
             path.parent.mkdir(exist_ok=True)
             path.write_text(f'#!/bin/sh\n{body}\n')
             path.chmod(0o755)
-        (self.repo / 'ship.toml').write_text('mac="Lumen"\n[[checks]]\nargv=["true"]\n')
+        (self.repo / 'ship.toml').write_text('mac="Skel"\n[[checks]]\nargv=["true"]\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'release')
         self.git('push', '-q', 'origin', 'HEAD')
