@@ -3,6 +3,7 @@
 
 Usage:  python3 tests/run_tests.py [-v] [--update]
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -35,17 +36,21 @@ def to_docx(path, tmp, build_args, via="docx"):
     return out
 
 
-cases = json.load(open(f"{HERE}/cases.json"))
-failed = 0
-with tempfile.TemporaryDirectory() as tmp:
-    for c in cases:
+def check_case(c):
+    # Some cases build the same fixture with different arguments.
+    with tempfile.TemporaryDirectory() as tmp:
         f = f"{HERE}/fixtures/{c['file']}"
         d = to_docx(f, tmp, c.get("build", []), c.get("via", "docx"))
         args = [f"{SK}/check_doc.py", d, "--json"] + c.get("check", [])
         if c.get("original"):
             args += ["--original", f"{HERE}/fixtures/{c['original']}"]
-        r = run(args)
-        j = json.loads(r.stdout)
+        return json.loads(run(args).stdout)
+
+
+cases = json.load(open(f"{HERE}/cases.json"))
+failed = 0
+with ThreadPoolExecutor(max_workers=8) as pool:
+    for c, j in zip(cases, pool.map(check_case, cases), strict=True):
         sev = lambda s: sorted({x["rule"] for x in j["findings"] if x["severity"] == s})
         errs, warns, allr = sev("error"), sev("warn"), {x["rule"] for x in j["findings"]}
         problems = []
@@ -63,6 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if verbose or update or problems:
             print(f"       errors {errs} | warns {warns} | words {j['summary']['words']}")
 
+with tempfile.TemporaryDirectory() as tmp:
     # ---- builder & v2 spec invariants (driven directly by spec.json)
     md = os.path.join(tmp, "b.md")
     out = os.path.join(tmp, "b.docx")

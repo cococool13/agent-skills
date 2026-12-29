@@ -6,6 +6,15 @@ cd "$(git rev-parse --show-toplevel)"
 # Git exports GIT_DIR and friends into hooks; test fixtures must not inherit them.
 unset $(git rev-parse --local-env-vars)
 
+# These suites own their temporary directories. Reap them even if a foreground check fails.
+trap 'wait' EXIT
+scripts/maintain/sync-hooks.sh --check &
+guard=$!
+python3 -B skills/doc-style/tests/run_tests.py &
+docs=$!
+bash skills/sim-pool/test_sim_pool.sh &
+sim=$!
+
 echo '== Skill frontmatter and listing budget'
 # Home entrypoints are machine state, not repo content: a bare audit-context.py checks them.
 python3 scripts/maintain/audit-context.py --root skills --overlays .ci-none --lock .ci-none --rules .ci-none --agents-md AGENTS.md --listing-root skills --skip-home-entrypoints
@@ -22,9 +31,6 @@ done
 
 echo '== Audit tests'
 python3 -m unittest discover -s scripts/maintain -p 'test_context_audit.py'
-
-echo '== Guard contract tests'
-scripts/maintain/sync-hooks.sh --check
 
 echo '== repo-upgrade script self-tests'
 python3 skills/repo-upgrade/scripts/preflight.py --selftest
@@ -54,9 +60,10 @@ echo '== Personal skill script selftests and unit tests'
 bash skills/gitleaks-preflight/scripts/preflight.sh --selftest
 python3 -B skills/human-writing/lint.py --selftest
 python3 -B -m unittest discover -s skills/human-writing/tests -p 'test_*.py'
-python3 -B skills/doc-style/tests/run_tests.py
 python3 -B skills/web-research-routing/scripts/research_api.py --selftest
 python3 -B skills/deploy-cloudflare/scripts/predeploy_check.py --selftest
 python3 -B skills/create-hook/scripts/validate_hook_config.py --selftest
-bash skills/sim-pool/test_sim_pool.sh
+wait "$guard"
+wait "$docs"
+wait "$sim"
 echo 'all personal skill script tests ok'
