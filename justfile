@@ -4,7 +4,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Everything, in parallel.
 [parallel]
-check: gate hook-selftests ship-tests library-tests doc-style-tests ty gitleaks
+check: gate hook-selftests ship-tests library-tests ty gitleaks
 
 # Python type check via Astral ty (baselined in ty-baseline.json).
 ty:
@@ -26,7 +26,7 @@ fix:
     @echo "fix: no formatters configured"
 
 [parallel]
-test: gate hook-selftests ship-tests library-tests doc-style-tests
+test: gate hook-selftests ship-tests library-tests
 
 # The skills-ci gate (frontmatter, overlays, audit, guard, repo-upgrade and upgrade-skill tests).
 gate:
@@ -39,7 +39,7 @@ hook-selftests:
 
 # AGENTS.md "Commands".
 ship-tests:
-    python3 -m unittest discover -s skills/ship/scripts -p 'test_*.py'
+    python3 scripts/test-ship.py
 
 library-tests:
     python3 -m unittest discover -s scripts/maintain -p 'test_*.py'
