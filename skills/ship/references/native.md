@@ -25,7 +25,7 @@ Write notes from what changed since the last public version: what people can do 
 `mac = "<Product>"` in `ship.toml` signs, notarizes, publishes and checks the download, using the channels in `scripts/ship_mac.py`. It proves that the public file is byte-for-byte the signed one and that the update feed points at it.
 
 - Raise the version before landing.
-- Spiral: after it goes live, run `node scripts/update-release-docs.mjs --version <version>`, then update the cask in `~/src/homebrew-spiral` from the verified digest and `ci ship` there. Windows is on hold.
+- Spiral: after it goes live, run `node scripts/update-release-docs.mjs --version <version>`, then update the cask in `~/src/homebrew-tap` from the verified digest and `ci ship` there. Windows is on hold.
 - Packaging edits build counters and update feeds in its own copy. Ship names those files; land them.
 
 ## Waive
