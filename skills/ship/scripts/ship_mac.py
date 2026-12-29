@@ -19,10 +19,8 @@ CHANNELS = {
     'Aftersay': ('aftersay.cohencool.workers.dev', 'download/Aftersay.dmg', 'appcast.xml', 'release'),
     'Balright': ('balright.cohencool.workers.dev', 'downloads/Balright.dmg', 'appcast.xml', 'cf'),
     'Berth': ('berth.cohencool.com', 'downloads/Berth.dmg', 'appcast.xml', 'cf'),
-    'Cesura': ('cesura.pages.dev', 'download/{file}', 'appcast.xml', 'cesura'),
     'Spiral': ('github.com/cococool13/spiral', 'releases/latest/download/{file}', '', 'spiral'),
     'Ember': ('ember.cohencool.workers.dev', 'downloads/Ember.dmg', 'appcast.xml', 'deploy-site'),
-    'Halo': ('cohencool.com/halo', 'download/Halo.dmg', 'appcast.xml', 'release'),
     'Skel': ('lumen.cohencool.com', 'downloads/Skel.dmg', '', 'deploy-site'),
     'Margin': ('margin.cohencool.com', 'download/Margin.dmg', '', 'release'),
     'Mothlight': ('mothlight.cohencool.workers.dev', 'Mothlight.dmg', 'appcast.xml', 'deploy-site'),
@@ -90,7 +88,7 @@ def verify(product, sha):
         if not link.startswith(origin):
             raise SystemExit('Unexpected update origin')
         archive = dmg
-        if product in ('Pivot', 'Quire', 'Cesura'):
+        if product in ('Pivot', 'Quire'):
             archive = Path('build/updates' if product == 'Pivot' else 'dist', Path(urlsplit(link).path).name)
         if int(entry['length']) != archive.stat().st_size:
             raise SystemExit('Sparkle length mismatch')
@@ -138,9 +136,6 @@ def publish(product, sha, going_public):
     if publisher == 'spiral':
         from ship_channels import spiral_package
         spiral_package()
-    elif publisher == 'cesura':
-        from ship_channels import cesura_package
-        cesura_package()
     else:
         run('scripts/package.sh', **env)
     dmg = artifact(product)
@@ -170,9 +165,6 @@ def publish(product, sha, going_public):
     if publisher == 'spiral':
         from ship_channels import spiral_publish
         spiral_publish(sha)
-    elif publisher == 'cesura':
-        from ship_channels import cesura_publish
-        cesura_publish(dmg)
     elif publisher == 'cf':
         run('cf', 'deploy', './public' if product == 'Berth' else '.', cwd='site')
     elif publisher == 'quire':

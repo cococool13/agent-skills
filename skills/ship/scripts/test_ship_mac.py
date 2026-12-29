@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 from unittest.mock import patch
 
-import ship_channels
 import ship_mac as mac
 import ship_release
 from ship_release import release
@@ -120,9 +119,3 @@ class MacRelease(GitFixture):
                 with self.assertRaises(SystemExit):
                     mac.verify('Aftersay', 'abc')
 
-    def test_cesura_uploads_name_their_file_type(self):
-        with patch.object(ship_channels, 'run') as run, patch.object(ship_channels, 'verify_bytes'):
-            ship_channels.cesura_publish(Path('dist/Cesura-1.2.3.dmg'))
-        puts = [c.args for c in run.call_args_list if 'put' in c.args]
-        self.assertEqual({a[5].rsplit('.', 1)[1]: a[a.index('--content-type') + 1] for a in puts},
-                         {'dmg': 'application/x-apple-diskimage', 'zip': 'application/zip'})
