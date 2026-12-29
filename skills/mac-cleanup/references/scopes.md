@@ -1,7 +1,0 @@
-# What each scope covers
-
-- `projects`: `~/src` disk usage, linked/orphaned worktrees (`~/src/.worktrees/`, `<repo>/.claude/worktrees/`, `~/.t3/worktrees/`, `~/.local/state/ci/worktrees/`), regenerable build caches (`target/`, `build/`, `build-dd/`, `build-rel/`, `.build/`, `.venv/`, `.wrangler/`, custom Xcode DerivedData dirs), and combinable/duplicate folders.
-- `home`: `~/` entry count, phantom/skills-only agent dotfolders (`.kiro`, `.trae`, `.roo`, etc. — keep `.agents`, `.claude`, `.codex`, `.cursor`, `.gemini`, `.t3`, `.antigravity`), `.bak*` clutter, `~/Downloads` installers/zips, and AI transcript/cache bloat (`~/.claude/projects`, `~/.codex/sessions`, `~/.grok/sessions`, `~/.t3/{caches,scratch}`).
-- `mac`: `/Volumes/DevCache` usage vs `~/.local/share/devcache.sparseimage` size (`lsof +f -- /Volumes/DevCache`), `~/Library/Developer` (always pass `-x` to `du` so it skips mounted `CoreDevice/DeviceFS`), `MobileBuildMCP`, `CoreSimulator`, `iOS DeviceSupport`, `$TMPDIR` leaked test dirs, orphaned `~/Library/pnpm/store` vs `pnpm store path`, `/opt/homebrew/share/android-commandlinetools`, APFS snapshots (`tmutil listlocalsnapshots /`), `sim-pool/pool.txt` UDID health, swap/RAM hogs, and duplicate running helpers.
-- `organize`: `~/` visible entries, `~/Documents` vs `~/Documents/00-INDEX.md`, `~/Documents/Projects` vs `~/Projects` overlap, dated leftover folders (`*organized*`), empty folders, and `~/Desktop` / `~/Downloads` counts.
-- `verify`: Phase 5 only (read-only verification + stale-symlink repair).

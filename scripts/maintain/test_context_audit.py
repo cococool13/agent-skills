@@ -63,7 +63,7 @@ class ContextAuditTests(unittest.TestCase):
             self.assertEqual(len(audit.instruction_entrypoints(home, canonical)), 4)
 
     def test_ci_audit_command_passes_on_a_machine_without_client_homes(self):
-        repo = Path(__file__).resolve().parents[3]
+        repo = Path(__file__).resolve().parents[2]
         gate = repo / 'scripts/check.sh'
         if not gate.is_file():
             self.skipTest('installed copy has no gate script')
@@ -81,7 +81,7 @@ class ContextAuditTests(unittest.TestCase):
             self.assertEqual(machine.stdout.count('instruction entrypoint missing'), 4)
 
     def test_check_runs_the_gate(self):
-        repo = Path(__file__).resolve().parents[3]
+        repo = Path(__file__).resolve().parents[2]
         if not (repo / 'justfile').is_file():
             self.skipTest('installed copy has no repo checkout')
         self.assertTrue(os.access(repo / 'scripts/check.sh', os.X_OK))
@@ -93,7 +93,7 @@ class ContextAuditTests(unittest.TestCase):
 
     def test_repo_upgrade_selftest_leaves_an_inherited_git_dir_alone(self):
         # Git exports GIT_DIR into hooks; the fixture's init and commit once hit the pushing repo.
-        script = Path(__file__).resolve().parents[2] / 'repo-upgrade/scripts/preflight.py'
+        script = Path(__file__).resolve().parents[2] / 'skills/repo-upgrade/scripts/preflight.py'
         clean = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
         with tempfile.TemporaryDirectory() as directory:
             outer = Path(directory) / 'outer'

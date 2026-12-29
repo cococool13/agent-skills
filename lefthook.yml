@@ -2,7 +2,7 @@
 pre-commit:
   commands:
     guard-tests:
-      glob: "skills/maintain-skill-library/scripts/hooks/**"
-      run: skills/maintain-skill-library/scripts/sync-hooks.sh --check && /usr/bin/python3 skills/maintain-skill-library/scripts/hooks/session-budget.py --selftest && /usr/bin/python3 skills/maintain-skill-library/scripts/hooks/lint-dirty.py --selftest
+      glob: "scripts/maintain/hooks/**"
+      run: scripts/maintain/sync-hooks.sh --check && /usr/bin/python3 scripts/maintain/hooks/session-budget.py --selftest && /usr/bin/python3 scripts/maintain/hooks/lint-dirty.py --selftest
     gitleaks:
       run: gitleaks protect --staged --redact --no-banner

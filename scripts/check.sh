@@ -8,7 +8,7 @@ unset $(git rev-parse --local-env-vars)
 
 echo '== Skill frontmatter and listing budget'
 # Home entrypoints are machine state, not repo content: a bare audit-context.py checks them.
-python3 skills/maintain-skill-library/scripts/audit-context.py --root skills --overlays .ci-none --lock .ci-none --rules .ci-none --agents-md AGENTS.md --listing-root skills --skip-home-entrypoints
+python3 scripts/maintain/audit-context.py --root skills --overlays .ci-none --lock .ci-none --rules .ci-none --agents-md AGENTS.md --listing-root skills --skip-home-entrypoints
 
 echo '== Repo catalog, links, overlays, and Codex sidecars'
 python3 scripts/check_catalog.py
@@ -21,10 +21,10 @@ for f in overlays/descriptions/*.txt; do
 done
 
 echo '== Audit tests'
-python3 -m unittest discover -s skills/maintain-skill-library/scripts -p 'test_context_audit.py'
+python3 -m unittest discover -s scripts/maintain -p 'test_context_audit.py'
 
 echo '== Guard contract tests'
-skills/maintain-skill-library/scripts/sync-hooks.sh --check
+scripts/maintain/sync-hooks.sh --check
 
 echo '== repo-upgrade script self-tests'
 python3 skills/repo-upgrade/scripts/preflight.py --selftest
@@ -52,16 +52,11 @@ echo 'upgrade skills ok'
 
 echo '== Personal skill script selftests and unit tests'
 bash skills/gitleaks-preflight/scripts/preflight.sh --selftest
-bash skills/ai-stack-audit/scripts/run-all.sh --selftest
 python3 -B skills/human-writing/lint.py --selftest
 python3 -B -m unittest discover -s skills/human-writing/tests -p 'test_*.py'
-python3 -B skills/neon-writer/scripts/check_neon_output.py --selftest
 python3 -B skills/doc-style/tests/run_tests.py
 python3 -B skills/web-research-routing/scripts/research_api.py --selftest
 python3 -B skills/deploy-cloudflare/scripts/predeploy_check.py --selftest
-python3 -B skills/log-papercut/scripts/log_papercut.py --selftest
 python3 -B skills/create-hook/scripts/validate_hook_config.py --selftest
 bash skills/sim-pool/test_sim_pool.sh
-python3 -B skills/mac-cleanup/scripts/audit-mac.py --selftest
-python3 -B -m unittest discover -s skills/tv-debloat/tests -p 'test_*.py'
 echo 'all personal skill script tests ok'

@@ -17,8 +17,8 @@ check-fast:
     base="$(git merge-base origin/main HEAD)"
     files="$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)"
     if [ -z "$files" ]; then echo "check-fast: no changes"; exit 0; fi
-    python3 skills/maintain-skill-library/scripts/audit-context.py --root skills --overlays .ci-none --lock .ci-none --rules .ci-none --agents-md AGENTS.md --listing-root skills --skip-home-entrypoints
-    if grep -q '^skills/maintain-skill-library/scripts/hooks/' <<<"$files"; then just hook-selftests; fi
+    python3 scripts/maintain/audit-context.py --root skills --overlays .ci-none --lock .ci-none --rules .ci-none --agents-md AGENTS.md --listing-root skills --skip-home-entrypoints
+    if grep -q '^scripts/maintain/hooks/' <<<"$files"; then just hook-selftests; fi
     if grep -q '^skills/repo-upgrade/' <<<"$files"; then python3 skills/repo-upgrade/scripts/preflight.py --selftest; python3 skills/repo-upgrade/scripts/scan.py --selftest; fi
 
 # Nothing in this repo has a formatter or autofix.
@@ -34,15 +34,15 @@ gate:
 
 # The selftests the lefthook pre-commit runs with the guard tests.
 hook-selftests:
-    /usr/bin/python3 skills/maintain-skill-library/scripts/hooks/session-budget.py --selftest
-    /usr/bin/python3 skills/maintain-skill-library/scripts/hooks/lint-dirty.py --selftest
+    /usr/bin/python3 scripts/maintain/hooks/session-budget.py --selftest
+    /usr/bin/python3 scripts/maintain/hooks/lint-dirty.py --selftest
 
 # AGENTS.md "Commands".
 ship-tests:
     python3 -m unittest discover -s skills/ship/scripts -p 'test_*.py'
 
 library-tests:
-    python3 -m unittest discover -s skills/maintain-skill-library/scripts -p 'test_*.py'
+    python3 -m unittest discover -s scripts/maintain -p 'test_*.py'
 
 doc-style-tests:
     python3 skills/doc-style/tests/run_tests.py

@@ -41,7 +41,7 @@ APP_OWNED: tuple[str, ...] = ()
 # Link targets this script may prune when the skill leaves the canonical set.
 MANAGED_ROOTS = (".agents/skills", "ponytail-", "src/agent-skills/skills/", "src/stacks/skills/", "src/stacks-data/skills/", "src/mecca/skills/")
 # The skills folder this script lives in: the Agent Skills checkout, unless a copy is running.
-OWN_SKILLS = Path(__file__).resolve().parents[2]
+OWN_SKILLS = Path(__file__).resolve().parents[2] / "skills"
 NVM = HOME / ".nvm"
 NODE_LINK = HOME / ".local/share/node-current"
 
