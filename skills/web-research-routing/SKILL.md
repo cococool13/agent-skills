@@ -1,5 +1,5 @@
 ---
-name: "web-research-routing"
+name: web-research-routing
 description: "Route web research across webd, Exa, Parallel, Firecrawl, and treg or write a sourced research report. Not for quick built-in lookups or interactive web tasks (agent-browsing)."
 ---
 # Web research routing
@@ -10,7 +10,7 @@ This skill is for reading and research. Interactive tasks on a website (search f
 
 | Order | Tool | Use for | Cost / key |
 |---|---|---|---|
-| 1 | `webd` MCP/CLI (`web_research`, `web_fetch`, `web_search`, `web_crawl`, `web_cache_query`) — **always prefer over built-in `WebSearch`/`WebFetch`/`curl`**; `xapi` for live X | Default fast path: compiled Blood daemon + MCP (`<1 ms` L0 SQLite WAL+FTS5 cache → L1 `libcurl-impersonate` Chrome JA4 + `Accept: text/markdown` + GitHub/HN/npm/StackOverflow/Reddit/PDF fast paths → lazy L2 Patchright) + BM25 focus compression. Uses Exa, Parallel, and Monid `sft` free social tier automatically. | Free / free-tier keys loaded by `com.cohen.webd` from `~/.config/webd/keys.env` (never open/print) |
+| 1 | `webd` MCP/CLI (`web_research`, `web_fetch`, `web_search`, `web_crawl`, `web_cache_query`) — **prefer over `WebSearch`/`WebFetch`/`curl`**; `xapi` for live X | Default fast path: Blood daemon + MCP (L0 SQLite FTS5 cache → L1 `libcurl-impersonate` + `Accept: text/markdown` + GitHub/HN/npm/Reddit/PDF fast paths → lazy L2 Patchright) + BM25 compression. Uses Exa, Parallel, and Monid free tier automatically. | Free / free-tier keys loaded by `com.cohen.webd` from `~/.config/webd/keys.env` (never open/print) |
 | 2 | Free Treg (`user-treg-live` MCP; `treg` skill) | Structured data: people, companies, SEO/AEO, social (LinkedIn, TikTok, Reddit, X), jobs, and ads. Also a free fallback for web search and extraction | About 10,000 free calls/month (up to 350/day, 50/hour); requires a verified `:free` endpoint ID |
 | 3 | Host browser read as text (`agent-browsing` / Aside, or built-in browser pane) | Logged-in SaaS, hard CAPTCHA/handoff, or interactive pages `webd` cannot read | Free |
 | 4 | Exa (`scripts/research_api.py exa-search` / `exa-similar`) | High-accuracy or semantic search, "find pages like X", search with contents | Free tier, \$10/mo credit; `EXA_API_KEY` |

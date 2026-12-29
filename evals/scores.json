@@ -1,11 +1,11 @@
 {
  "picking": {
-  "hash": "1356c980c9a9e84b",
-  "suitable": 0.982,
-  "exact": 0.893,
-  "quiet": 0.72,
+  "hash": "df54675b64b76c9c",
+  "suitable": 0.911,
+  "exact": 0.75,
+  "quiet": 0.73,
   "prompts": 212,
-  "listing_tokens": 804
+  "listing_tokens": 749
  },
  "help": {
   "agent-browsing": {
@@ -14,20 +14,6 @@
    "old": 6.0,
    "new": 6.0,
    "prompts": 3
-  },
-  "agent-setup": {
-   "hash": "6dde972bcf7de0e2",
-   "none": 3.3,
-   "old": 5.7,
-   "new": 5.7,
-   "prompts": 3
-  },
-  "ai-stack-audit": {
-   "hash": "45d21490859ce516",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
   },
   "app-upgrade": {
    "hash": "36a476f85ecf858d",
@@ -42,13 +28,6 @@
    "old": 6.3,
    "new": 6.3,
    "prompts": 3
-  },
-  "canvas": {
-   "hash": "54365e97b5fb3c69",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
   },
   "catch-up": {
    "hash": "59bc64ae339883b8",
@@ -113,36 +92,8 @@
    "new": 6.2,
    "prompts": 2
   },
-  "launch-qa": {
-   "hash": "955a63de3287b15a",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
-  "log-papercut": {
-   "hash": "f026cc50158a61bd",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
   "mac-app-upgrade": {
    "hash": "db434ab62675ef1e",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
-  "mac-cleanup": {
-   "hash": "6718ac8bdc8dfde1",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
-  "maintain-skill-library": {
-   "hash": "d25482b0bd65f3e3",
    "none": 0.0,
    "old": 0.0,
    "new": 0.0,
@@ -162,40 +113,12 @@
    "new": 6.3,
    "prompts": 3
   },
-  "neon-writer": {
-   "hash": "417b946cdc55bd42",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
-  "new-build-recipe": {
-   "hash": "1fb0cd69f9319ef6",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
-  "prompt-rewrite": {
-   "hash": "6a3328e79cec4594",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
   "repo-upgrade": {
    "hash": "70ad6e36596e601d",
    "none": 5.5,
    "old": 6.8,
    "new": 6.5,
    "prompts": 3
-  },
-  "review": {
-   "hash": "6dcdcb72398ef723",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
   },
   "ship": {
    "hash": "c2ff5ee894b76ed4",
@@ -218,26 +141,12 @@
    "new": 0.0,
    "prompts": 0
   },
-  "stack-check": {
-   "hash": "6f5437a213a182db",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
-  },
   "subtract": {
    "hash": "0e32f0887c1de763",
    "none": 4.3,
    "old": 5.3,
    "new": 5.3,
    "prompts": 3
-  },
-  "tv-debloat": {
-   "hash": "47f2e6e1f7802d67",
-   "none": 0.0,
-   "old": 0.0,
-   "new": 0.0,
-   "prompts": 0
   },
   "typography": {
    "hash": "b335cc778f2c5017",
@@ -254,10 +163,10 @@
    "prompts": 3
   },
   "web-research-routing": {
-   "hash": "cd0cfcff62aa126e",
-   "none": 4.2,
-   "old": 4.8,
-   "new": 4.8,
+   "hash": "07b7fdd429dfb54a",
+   "none": 3.7,
+   "old": 5.0,
+   "new": 5.1,
    "prompts": 3
   },
   "website-upgrade": {

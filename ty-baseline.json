@@ -527,7 +527,7 @@
         "lineCount": 1
       }
     ],
-    "skills/maintain-skill-library/scripts/audit-context.py": [
+    "scripts/maintain/audit-context.py": [
       {
         "rule": "invalid-parameter-default",
         "startColumn": 37,
@@ -541,7 +541,7 @@
         "lineCount": 1
       }
     ],
-    "skills/maintain-skill-library/scripts/test_context_audit.py": [
+    "scripts/maintain/test_context_audit.py": [
       {
         "rule": "invalid-argument-type",
         "startColumn": 40,
@@ -573,7 +573,7 @@
         "lineCount": 1
       }
     ],
-    "skills/maintain-skill-library/scripts/test_instruction_overrides.py": [
+    "scripts/maintain/test_instruction_overrides.py": [
       {
         "rule": "invalid-argument-type",
         "startColumn": 44,
@@ -593,7 +593,7 @@
         "lineCount": 1
       }
     ],
-    "skills/maintain-skill-library/scripts/test_maintenance_safety.py": [
+    "scripts/maintain/test_maintenance_safety.py": [
       {
         "rule": "invalid-argument-type",
         "startColumn": 42,
