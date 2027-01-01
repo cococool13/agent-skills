@@ -6,7 +6,7 @@ description: "Use before booting, building on, testing on, or driving any iOS si
 # Simulator pool (v2: nano-first + APFS CoW golden snapshots)
 
 Every agent gets an iOS simulator only through `~/.agents/skills/sim-pool/sim-pool`.
-The pool is declaratively defined in `pool.spec` and materialized into `pool.txt` using the `nano` profile (`../slim-sim/nano.json`: all 16 optional daemon categories off, ~0.7 GB RAM). `SIM_POOL_CAP` defaults to `auto` (2 normally, drops to 1 when free RAM < 25%).
+The pool is declaratively defined in `pool.spec` and materialized into `pool.txt` using the `nano` profile (`../slim-sim/nano.json`: all 16 optional daemon categories off, ~0.7 GB RAM). `SIM_POOL_CAP` defaults to `auto` (2 normally, 1 when under 10% of RAM is available).
 
 ## Commands
 
@@ -14,7 +14,10 @@ The pool is declaratively defined in `pool.spec` and materialized into `pool.txt
   - Pass `--needs <categories>` when a run actually needs optional iOS services (`store`, `widgets`, `family`, `web`, `apps`, `health`, `photos`, `icloud`, etc.); `sim-pool` enables them live (~200 ms, no reboot) and disables them back to `nano` on exit. Repos can also commit a `.sim-pool.needs` file (or set `SIM_POOL_NEEDS`) so every `run`/`hold` inside that repo automatically enables those categories.
   - Pass `--fresh` to perform an instant APFS CoW (`cp -c`) reset from the golden snapshot before booting.
   - Set `SIM_POOL_SLIM_WATCH=1` when running `xcodebuild -parallel-testing-enabled YES` so dynamic clones are slimmed on boot.
-- **MCP work (MobileBuildMCP, Device MCP, Xcode MCP):** start `sim-pool hold [--needs ...] [--prefer-device] 60` in the background, read `SIM_UDID=` from output, pass that UDID to the tool (`simulatorId` / `device: <udid>`), then run `sim-pool release <udid>` when done (add `--shutdown` or `--fresh` to skip warm keep; holds also auto-expire).
+- **MCP work (MobileBuildMCP, Device MCP, Xcode MCP):** start `sim-pool hold [--needs ...] [--prefer-device]` in the background, read `SIM_UDID=` from output, pass that UDID to the tool (`simulatorId` / `device: <udid>`), then run `sim-pool release <udid>` when done (add `--shutdown` or `--fresh` to skip warm keep).
+  - A hold is guaranteed for 15 minutes. After that it lasts up to 60 minutes (or the number you pass) only while nobody is waiting. Still using it? Run `sim-pool renew <udid>` at least every 15 minutes, before each long step. If renew fails, stop using that sim and book again.
+  - Release as soon as the simulator work ends; do not hold one while you edit or build.
+- **Several apps at once:** waiting jobs queue in order, but an app with no simulator goes ahead of one that already has one (all worktrees of a repo count as one app). `sim-pool status` lists who is waiting; `~/.cache/sim-pool/waits.log` records every wait.
   - `--prefer-device` routes straight to a connected USB iPhone (`DEVICE_KIND=physical`, 0 MB Mac RAM) and falls back to a `nano` simulator if none is connected.
 - **Hash-gated delta install:** `sim-pool install <udid> <path/to/App.app>` skips `xcrun simctl install` when the `.app` binary/signature hash is unchanged and still installed.
 - **Self-healing, snapshots & maintenance:**
@@ -30,7 +33,7 @@ The pool is declaratively defined in `pool.spec` and materialized into `pool.txt
 
 - By default (`SIM_POOL_WARM_SECONDS=300`), after a run finishes, `sim-pool` uninstalls user apps, resets the keychain, disables any `--needs` categories back to `nano`, and keeps the simulator warm for 5 minutes (~50 ms reuse).
 - When a warm sim expires (or shuts down), `sim-pool` automatically swaps its `data/` back to a pristine APFS CoW clone of its golden snapshot so disk bloat never accumulates.
-- The `com.cohen.sim-pool-watchdog` LaunchAgent runs `sim-pool watchdog` continuously: it auto-slims unowned stock simulators (`0/173`) to `nano` without ever touching owned `--needs` jobs, skips reaping whenever `Simulator.app` or Xcode's debugger is active, and reaps headless leftovers after a 60s grace period (or idle warm sims immediately when free RAM < 20%).
+- The `com.cohen.sim-pool-watchdog` LaunchAgent runs `sim-pool watchdog` continuously: it auto-slims unowned stock simulators (`0/173`) to `nano` without ever touching owned `--needs` jobs, skips reaping whenever `Simulator.app` or Xcode's debugger is active, and reaps headless leftovers after a 60s grace period (or idle warm sims immediately when available RAM < 8%).
 
 ## Fast Device MCP / MobileBuildMCP / Xcode MCP loops
 
