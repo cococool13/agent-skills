@@ -10,6 +10,7 @@ from urllib.request import urlopen
 CATALOG = Path(__file__).resolve().parents[1] / "CATALOG.md"
 VERIFIED = CATALOG.with_name("verified.json")
 DIRECTORY = "https://ui.shadcn.com/r/registries.json"
+MOTIONBOOK_CATALOG = "https://raw.githubusercontent.com/younatics/MotionBook/master/catalog.json"
 PLATFORMS = {
     "react": r"\bReact\b(?! Native)",
     "vue": "Vue",
@@ -23,14 +24,23 @@ PLATFORMS = {
     "android": "Android",
     "rn": "React Native|\\bRN\\b|Expo",
 }
+TIERS = ("install", "extract", "lab")
 PLURAL_BASES = (
     "drawer sheet dialog modal dropdown menu button tab animation counter number list popover "
     "marquee chart table tooltip snackbar toast notification picker slider control transition carousel "
-    "spring gesture input form icon alert palette card row panel calendar accordion"
+    "spring gesture input form icon alert palette card row panel calendar accordion shader orb sound "
+    "haptic effect lab gallery reference switch dial knob gauge sparkline waveform tour spotlight "
+    "filter badge caret loader"
 )
 PLURALS = {word + "s": word for word in PLURAL_BASES.split()}
 PLURALS.update(
-    {"checkboxes": "checkbox", "switches": "switch", "comboboxes": "combobox"}
+    {
+        "checkboxes": "checkbox",
+        "switches": "switch",
+        "comboboxes": "combobox",
+        "galleries": "gallery",
+        "libraries": "library",
+    }
 )
 ALIASES = [
     "drawer sheet",
@@ -38,12 +48,29 @@ ALIASES = [
     "dropdown menu",
     "combobox autocomplete typeahead",
     "motion animation animated animate",
-    "counter number numeric numerictext",
+    "counter number numeric numerictext odometer",
     "virtual virtualization virtualized virtualizing",
     "palette command cmdk",
     "drag draggable sortable dnd",
-    "chart graph",
-    "snackbar toast notification",
+    "chart graph sparkline gauge",
+    "snackbar toast",
+    "shader glsl metal webgl webgpu",
+    "glass liquid translucent blur backdrop",
+    "haptic haptics tactile corehaptics",
+    "sound sfx audio foley",
+    "notch island menubar",
+    "morph morphing hero shared transition",
+    "prototype switcher tuner dialkit",
+    "segmented tab pill toggle",
+    "gallery inspiration reference lab 60fps",
+    "scroll parallax",
+    "knob dial slider scrubber",
+    "waveform spectrum equalizer",
+    "onboarding tour spotlight",
+    "lightbox photo viewer",
+    "hotkey shortcut keybinding",
+    "caret cursor typing",
+    "streaming stream llm",
 ]
 RELATED = {word: set(group.split()) for group in ALIASES for word in group.split()}
 
@@ -102,12 +129,19 @@ def infer(packages):
 
 
 def package_names(install):
+    if re.match(
+        r"^(Browse|Inspect|MCP|Download|Guidance|Copy|Extract|Clone|Read |Web app|Built-in|Gradle|SwiftPM)",
+        install,
+    ):
+        return
     for snippet in re.findall(r"`([^`]+)`", install):
         args = re.sub(r"^(npm i |npx expo install )", "", snippet)
         if args == snippet and " " in args:
             continue
         for arg in args.split():
-            if re.fullmatch(r"(?:@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*", arg):
+            if re.search(r"\.(txt|json|md|dev|com|io|org|app|design|swift|metal)$", arg):
+                continue
+            if re.fullmatch(r"(?:@[a-z0-9._-]+/)?[a-z][a-z0-9._-]*", arg):
                 yield arg
 
 
@@ -226,7 +260,82 @@ def items(query, limit=8):
     return list(nearest.values())[:limit]
 
 
-def local(platform):
+def entry_tier(install, url="", note=""):
+    """Classify an entry as install (package/SDK), extract (copy/registry/recipes), or lab (gallery/playground)."""
+    low = install.lower()
+    if any(
+        token in low
+        for token in (
+            "browse",
+            "guidance",
+            "web app",
+            "inspect",
+            "read ",
+            "download",
+            "mcp",
+            "llms.txt",
+            "api",
+        )
+    ) and not any(
+        token in low
+        for token in (
+            "npm i",
+            "npx expo",
+            "swiftpm",
+            "gradle",
+            "shadcn@latest add",
+            "copy",
+            "extract",
+        )
+    ):
+        return "lab"
+    if any(
+        token in low
+        for token in (
+            "shadcn@latest add",
+            "copy",
+            "extract",
+            "clone",
+            "cli copies",
+            "cli writes",
+            "npx skills add",
+            "npx swiftpieces",
+            "npx kinetik-ui",
+            "npx hyperiux",
+            "registry",
+        )
+    ):
+        return "extract"
+    if (
+        any(
+            token in low
+            for token in (
+                "npm i",
+                "npx expo",
+                "npx create",
+                "npx astro",
+                "npx visual-riffs",
+                "npx transitions-dev",
+                "swiftpm",
+                "gradle",
+                "built-in",
+                "pip install",
+                "appkit",
+                "uikit",
+                "sdk",
+                "browser api",
+                "svelte/transition",
+                "androidx.",
+                "@",
+            )
+        )
+        or list(package_names(install))
+    ):
+        return "install"
+    return "lab" if "inspiration" in note.lower() or "gallery" in note.lower() else "extract"
+
+
+def local(platform, tier=None):
     for line in CATALOG.read_text().splitlines():
         if not line.startswith("| ["):
             continue
@@ -250,6 +359,8 @@ def local(platform):
             if len(details) != 3:  # Discovery directories are not components.
                 continue
             license_hint, install = details[:2]
+            if tier and entry_tier(install, url, details[-1]) != tier:
+                continue
             if platform == "react" and title == "Floating UI":
                 install = "`@floating-ui/react` `@floating-ui/dom`"
             if platform in ("vue", "svelte", "solid"):
@@ -267,6 +378,37 @@ def local(platform):
                 license_hint,
                 shared,
                 adapter(install, platform),
+            )
+
+
+def live_apple():
+    """Fetch live iOS/macOS motion library leads from MotionBook's catalog.json."""
+    with urlopen(MOTIONBOOK_CATALOG, timeout=8) as response:
+        payload = json.load(response)
+    entries = payload.get("libraries") if isinstance(payload, dict) else payload
+    if not isinstance(entries, list):
+        raise TypeError("Unexpected MotionBook catalog format")
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name") or entry.get("title")
+        url = entry.get("githubUrl") or entry.get("github") or entry.get("url")
+        desc = entry.get("description") or entry.get("summary") or ""
+        category = entry.get("category") or ""
+        if not all(isinstance(x, str) for x in (name, url)):
+            continue
+        if re.fullmatch(r"https://[^\s\x00-\x1f]+", url) and url.isprintable():
+            note = f"{category}: {desc}".strip(": ")
+            clean = "".join(c if c.isprintable() else " " for c in note)
+            yield (
+                "".join(c if c.isprintable() else " " for c in name),
+                url,
+                "iOS",
+                " ".join(clean.split())[:200],
+                "",
+                "",
+                False,
+                "",
             )
 
 
@@ -333,17 +475,24 @@ def rank(rows, query, installed):
             note += " Project declares alert-dialog. Check whether the task needs an alert or a general dialog."
         exact = query.strip().casefold() == title.casefold()
         evidence = proof(install, url)
+        is_code = entry_tier(install, url, note) != "lab"
+        official_sdk = (
+            license_hint in ("Apple SDK", "Built-in", "SDK")
+            or "developer.android.com" in url
+        )
         score = (
             hits,
             exact,
             bool(matches),
             # Prefer the working control over a matching visual effect.
             len(missing - RELATED["motion"]) == 0,
+            is_code,
             not shared,
             "✗" not in evidence,
-            license_hint in ("Apple SDK", "Built-in", "SDK"),
+            official_sdk,
             len(terms & names),
             len(terms & tokens),
+            "builds" in evidence or "installs" in evidence,
         )
         label = f" [declared: {', '.join(matches)}]" if matches else ""
         if handle and not matches:
@@ -368,10 +517,15 @@ def main():
     parser.add_argument("query", nargs="+")
     parser.add_argument("-p", "--platform", choices=PLATFORMS)
     parser.add_argument(
+        "-t", "--tier", choices=TIERS, help="filter by install, extract, or lab"
+    )
+    parser.add_argument(
         "--project", type=Path, help="app folder containing package.json"
     )
     parser.add_argument(
-        "--live", action="store_true", help="also search shadcn registries"
+        "--live",
+        action="store_true",
+        help="also search live registries (shadcn for React/web; MotionBook for iOS/macOS)",
     )
     parser.add_argument("-n", type=int, default=5)
     args = parser.parse_args()
@@ -382,16 +536,22 @@ def main():
         args.platform = infer(installed)
         if args.platform:
             print(f"Inferred platform: {args.platform}", file=sys.stderr)
-    if args.live and args.platform not in (None, "react"):
-        parser.error("live registry discovery is for shadcn only")
-    for source in [local, live] if args.live else [local]:
+    if args.live and args.platform not in (None, "react", "web", "ios", "macos"):
+        parser.error("live discovery supports react/web (shadcn) and ios/macos (MotionBook)")
+    live_source = live_apple if args.platform in ("ios", "macos") else live
+    for source in [local, live_source] if args.live else [local]:
         try:
-            rows = local(args.platform) if source is local else live()
+            rows = local(args.platform, args.tier) if source is local else live_source()
             results = rank(rows, " ".join(args.query), installed)
-            print("Catalog" if source is local else "Registry leads (unverified)")
+            if source is local:
+                print("Catalog")
+            elif source is live_apple:
+                print("Live Apple motion leads (MotionBook, unverified)")
+            else:
+                print("Registry leads (unverified)")
             for _, line in results[: args.n]:
                 print(line)
-            react = source is local and args.platform in (None, "react")
+            react = source is local and args.platform in (None, "react") and args.tier != "lab"
             if named := items(" ".join(args.query)) if react else []:
                 print(
                     "shadcn items by name (prove with verify.py --try): "
