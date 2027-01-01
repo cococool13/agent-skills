@@ -32,7 +32,12 @@ HOST = [
     "react-dom",
     "react-native",
     "react-native-web",
+    "react-native-reanimated",
+    "react-native-gesture-handler",
+    "react-native-worklets",
+    "@shopify/react-native-skia",
     "expo",
+    "expo-haptics",
     "next",
     "vue",
     "svelte",
@@ -296,10 +301,13 @@ def swift(repo, folder):
     minimums = {p["platformName"]: p["version"] for p in package["platforms"]}
     names = {"ios": "iOS", "macos": "macOS"}
     result["minimum"] = [f"{names[k]} {v}" for k, v in minimums.items() if k in names]
+    sdk_version = run(
+        ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], folder
+    ).strip()
     errors = []
     for sdk, triple in (
         ("macosx", None),
-        ("iphonesimulator", "arm64-apple-ios26.0-simulator"),
+        ("iphonesimulator", f"arm64-apple-ios{sdk_version}-simulator"),
     ):
         args = ["swift", "build", "--scratch-path", f"../{sdk}", *cache]
         if triple:
@@ -381,6 +389,9 @@ def main():
     parser.add_argument("terms", nargs="*")
     parser.add_argument("--try", dest="attempt", metavar="ITEM")
     parser.add_argument("--failed", action="store_true")
+    parser.add_argument(
+        "--new", action="store_true", help="verify only entries missing from verified.json"
+    )
     args = parser.parse_args()
     known = find.proofs()
     titles = {}
@@ -391,11 +402,24 @@ def main():
             for package in (packages := list(find.package_names(install))):
                 COMPANIONS.setdefault(package, packages)
     if args.attempt:
-        namespaced = args.attempt.split("/")[0] in {
-            k[7:].split("/")[0] for k in titles if k.startswith("shadcn:@")
-        }
-        is_item = namespaced or args.attempt.startswith("https://")
-        keys = [("shadcn:" if is_item else "npm:") + args.attempt]
+        if re.match(r"^(npm|shadcn|swift|repo|link):", args.attempt):
+            keys = [args.attempt]
+        else:
+            namespaced = args.attempt.split("/")[0] in {
+                k[7:].split("/")[0] for k in titles if k.startswith("shadcn:@")
+            }
+            if not namespaced and args.attempt.startswith("@") and "/" in args.attempt:
+                try:
+                    live_ns = {
+                        e["name"]
+                        for e in json.loads(fetch(find.DIRECTORY))
+                        if isinstance(e, dict) and "name" in e
+                    }
+                    namespaced = args.attempt.split("/")[0] in live_ns
+                except (OSError, ValueError):
+                    pass
+            is_item = namespaced or args.attempt.startswith("https://")
+            keys = [("shadcn:" if is_item else "npm:") + args.attempt]
     else:
         keys = [
             k
@@ -403,6 +427,7 @@ def main():
             if not args.terms
             or any(t.lower() in f"{k} {title}".lower() for t in args.terms)
             if not args.failed or known.get(k, {}).get("status") == "failed"
+            if not args.new or k not in known
         ]
     if not keys:
         parser.error("nothing in the catalog matches")

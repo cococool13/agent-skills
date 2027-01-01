@@ -59,7 +59,7 @@ class SearchTests(unittest.TestCase):
 
     def test_project_cli(self):
         cases = [
-            ({"expo": "1", "react": "1"}, "toast", "rn", "React Native Paper"),
+            ({"expo": "1", "react": "1"}, "toast", "rn", "Burnt"),
             ({"react": "1", "@dnd-kit/core": "1"}, "sortable list", "react", "dnd kit"),
             ({"vue": "1", "reka-ui": "1"}, "drawer", "vue", "Reka UI"),
         ]
@@ -226,6 +226,51 @@ class SearchTests(unittest.TestCase):
         with patch.object(find, "PROOFS", seen):
             self.assertEqual(find.items("marquees"), ["@a/marquee"])
             self.assertEqual(find.items("animated list"), ["@b/AnimatedList-TS-TW"])
+
+    def test_tiers_and_new_craft_coverage(self):
+        labs = list(find.local("ios", tier="lab"))
+        self.assertTrue(any(title == "60fps" for title, *_ in labs))
+        self.assertFalse(any(title == "Wave" for title, *_ in labs))
+        installs = list(find.local("ios", tier="install"))
+        self.assertTrue(any(title == "Wave" for title, *_ in installs))
+        self.assertFalse(any(title == "60fps" for title, *_ in installs))
+        extracts = list(find.local("react", tier="extract"))
+        self.assertTrue(any(title == "Rhoe" for title, *_ in extracts))
+        for query, platform, tier, expected in [
+            ("60fps", "ios", "lab", "60fps"),
+            ("metal shader", "ios", "install", "ShaderKit"),
+            ("metal shader", "ios", "extract", "Inferno"),
+            ("notch", "macos", "install", "DynamicNotchKit"),
+            ("dialkit", "react", "install", "DialKit"),
+            ("sound", "react", "extract", "soundcn"),
+            ("haptics", "ios", "install", "Haptica"),
+        ]:
+            with self.subTest(query=query, platform=platform, tier=tier):
+                results = find.rank(find.local(platform, tier=tier), query, set())
+                self.assertTrue(
+                    any(expected in line for _, line in results),
+                    f"expected {expected} for {query!r}, got {results[:3]}",
+                )
+
+    def test_live_apple_motionbook(self):
+        payload = {
+            "libraries": [
+                {
+                    "name": "SampleSpring",
+                    "githubUrl": "https://github.com/example/SampleSpring",
+                    "category": "Animation",
+                    "description": "Interruptible spring\x1b[31m",
+                },
+                {"name": "Bad", "githubUrl": "http://insecure.example"},
+            ]
+        }
+        with patch.object(
+            find, "urlopen", return_value=io.BytesIO(json.dumps(payload).encode())
+        ):
+            results = find.rank(find.live_apple(), "spring", set())
+        self.assertEqual(len(results), 1)
+        self.assertIn("SampleSpring", results[0][1])
+        self.assertNotIn("\x1b", results[0][1])
 
 
 if __name__ == "__main__":
