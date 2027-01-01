@@ -1,9 +1,9 @@
 {
  "picking": {
-  "hash": "df54675b64b76c9c",
+  "hash": "779a88e69e3c83e3",
   "suitable": 0.978,
-  "exact": 0.923,
-  "quiet": 0.62,
+  "exact": 0.901,
+  "quiet": 0.65,
   "prompts": 191,
   "listing_tokens": 749
  },
@@ -128,10 +128,10 @@
    "prompts": 3
   },
   "sim-pool": {
-   "hash": "3bf1516839955570",
+   "hash": "2e9d77bf73cf83f1",
    "none": 3.0,
-   "old": 5.7,
-   "new": 5.7,
+   "old": 6.3,
+   "new": 6.3,
    "prompts": 3
   },
   "slim-sim": {
@@ -156,10 +156,10 @@
    "prompts": 0
   },
   "use-ui-libraries": {
-   "hash": "2d69e48c403920bc",
-   "none": 4.6,
-   "old": 5.7,
-   "new": 5.7,
+   "hash": "9a2079b8e25a691d",
+   "none": 4.3,
+   "old": 5.5,
+   "new": 5.5,
    "prompts": 3
   },
   "web-research-routing": {
